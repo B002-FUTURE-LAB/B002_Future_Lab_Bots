@@ -41,6 +41,9 @@ BASE = 'mycobot_base_link'
 TCP = 'pump_tcp'                # suction cup tip; its +z axis comes out of the cup
 AXIS_TOLERANCE_DEG = 5.0        # straight-line move must be this close to the cup axis
 TILT_TOLERANCE_DEG = 5.0        # and keep the cup pointing the same way (roll about it is free)
+# Roll of the cup about its own axis to try on a forward line, rad. The suction does not
+# care, and it frees lines that would push joint 6 (coaxial with the cup) past its limit.
+ROLLS = (0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0)
 MAX_JOINT_STEP = 0.2            # rad between path points; more = IK flip, refuse
 
 
@@ -60,6 +63,13 @@ def cup_axis(q):
     """+z axis of a frame with orientation q, i.e. the direction the cup points."""
     x, y, z, w = q
     return (2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y))
+
+
+def rolled(q, angle):
+    """Orientation q turned by angle (rad) about its own cup axis."""
+    x, y, z, w = q
+    s, c = math.sin(angle / 2), math.cos(angle / 2)
+    return (x * c + y * s, y * c - x * s, z * c + w * s, w * c - z * s)
 
 
 def tilt_deg(q1, q2):
@@ -116,7 +126,7 @@ def retime(traj, duration):
 
 
 class Robot:
-    def __init__(self, node, speed=0.2, linear_speed=0.02):
+    def __init__(self, node, speed=0.3, linear_speed=0.03):
         self.node = node
         self.speed = speed                  # MoveIt velocity/acceleration scaling, 0-1
         self.linear_speed = linear_speed    # cup speed in straight-line moves, m/s
@@ -279,25 +289,40 @@ class Robot:
     def forward(self, name, distance, timeout=60.0):
         """Straight line `distance` m forward along the cup axis, from the current pose.
 
-        The cup keeps its orientation. Speed: self.linear_speed m/s. Raises RuntimeError.
+        The cup axis keeps its direction (it may roll about it). Speed: self.linear_speed m/s. Raises RuntimeError.
         """
         start = list(self.joints)
-        position, quaternion = self.ahead(start, distance)
         self.node.get_logger().info(f'-> {name} (straight line, {distance * 100:.1f} cm forward)')
         try:
-            solution, end, _ = self.straight_path(start, position, quaternion)
+            solution, end = self.forward_path(start, distance)
         except RuntimeError as err:
-            raise RuntimeError(f'cannot go {distance * 100:.0f} cm forward: {self.why_not(start, distance, err)}') from None
+            raise RuntimeError(f'cannot go {distance * 100:g} cm forward: {self.why_not(start, distance, err)}') from None
         self._run_line(name, solution, end, distance, timeout)
+
+    def forward_path(self, start, distance):
+        """(solution, end joints) of the forward line, with the first cup roll that works.
+
+        The line back to start must be possible too. Raises RuntimeError if no roll works.
+        """
+        position, quaternion = self.ahead(start, distance)
+        back = self.fk(start)
+        first_error = None
+        for roll in ROLLS:
+            try:
+                solution, end, _ = self.straight_path(start, position, rolled(quaternion, roll))
+                self.straight_path(end, *back)
+                return solution, end
+            except RuntimeError as err:
+                first_error = first_error or err
+        raise first_error
 
     def check_forward(self, joints, distance):
         """None if the `distance` m line forward along the cup axis is possible, else why not.
 
-        Used by the teach wizard to warn right away (the pose is saved anyway).
+        Used by the teach wizard, which does not save a drawer that fails.
         """
-        position, quaternion = self.ahead(joints, distance)
         try:
-            self.straight_path(joints, position, quaternion)
+            self.forward_path(joints, distance)
             return None
         except RuntimeError as err:
             return self.why_not(joints, distance, err)

@@ -37,7 +37,7 @@ B002_Future_Lab_Bots/
 |---|---|
 | `drawer_picking/scripts/` | `RUN_SIM.sh`, `RUN_REAL.sh`, `TEACH.sh`, `RUN_STATE_MACHINE.sh`. See [Operational scripts](scripts.md). |
 | `drawer_picking/ros2_ws/src/drawer_picking/` | ROS 2 Galactic package: state machine, teach wizard, example poses, cabinet marker. |
-| `drawer_picking/config/` | `drawer_poses_real.yaml` (taught poses, real robot) and `drawer_poses_sim.yaml`. |
+| `drawer_picking/config/` | `drawer_poses_real.yaml` (taught poses, real robot); `drawer_poses_sim.yaml` is created by `TEACH.sh sim`. |
 | `drawer_picking/docker-compose.yml` | Container `drawer_picking_ros2`, built from `cobot/mycobot_docker/Dockerfile`, with `cobot` packages mounted. |
 
 See [Pick items from the drawer cabinet](../guides/run-drawer-picking.md).

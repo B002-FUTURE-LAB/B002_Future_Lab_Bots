@@ -1,8 +1,8 @@
 # drawer_picking
 
-The MyCobot 280 JN fetches an item from one of **four drawers**, releases it
-at a **dropoff point**, and returns home. Press `1`-`4` to choose the drawer,
-as many times as you want.
+The MyCobot 280 JN fetches an item from one of **three drawers** (`A`, `B`, `C`), releases it
+at a **dropoff point**, and returns home. Press `a`, `b` or `c` to choose the drawer,
+up to three times each.
 
 To avoid hitting the cabinet (the planner does not know it), every trip to a
 drawer starts and ends at **home** (the initial and safe pose), and the arm goes **in and out of
@@ -10,14 +10,15 @@ the drawer in a straight line along the suction cup axis**, slowly, and back
 out the same way. The dropoff is reached with a normal (free) move.
 
 You first **teach** the poses by hand (configuration stage). Then the state
-machine moves through them. In simulation, example poses are preselected.
+machine moves through them. In simulation, `home` and the dropoff are
+preselected; the drawers must be taught.
 
 ## Run
 
 | Step | Simulation | Real robot |
 | :--- | :--- | :--- |
 | 1. Bringup (terminal 1) | `./scripts/RUN_SIM.sh` | `./scripts/RUN_REAL.sh` |
-| 2. Teach poses (once) | optional: `./scripts/TEACH.sh sim` | `./scripts/TEACH.sh real` |
+| 2. Teach poses (once) | drawers: `./scripts/TEACH.sh sim A B C` | `./scripts/TEACH.sh real` |
 | 3. Run (terminal 2) | `./scripts/RUN_STATE_MACHINE.sh sim` | `./scripts/RUN_STATE_MACHINE.sh real --speed 0.1` |
 
 - The first run builds the Docker image (several minutes). ARM64 hosts work too.
@@ -45,8 +46,8 @@ machine moves through them. In simulation, example poses are preselected.
 ## Teach (configuration stage)
 
 `TEACH.sh` **only saves poses; it never moves the arm**. Order: `home`,
-`drawer_1_approach` .. `drawer_4_approach`, `dropoff`. For each one, put the
-arm in the pose and press `Enter` (it always saves):
+`drawer_A_approach` .. `drawer_C_approach`, `dropoff`. For each one, put the
+arm in the pose and press `Enter`:
 
 - Simulation: drag the gimbal in RViz, **Plan & Execute**, `Enter`.
 - Real robot: `r` (servos go limp, **hold the arm**), move it by hand, `Enter`
@@ -55,32 +56,40 @@ arm in the pose and press `Enter` (it always saves):
 | Pose | Where |
 | :--- | :--- |
 | `home` | Initial and safe pose: in front of the cabinet, well clear of it, wrist about as at the drawers |
-| `drawer_N_approach` | Cup **8 cm in front of the item**, **cup axis pointing at it** (the way the arm must go in) |
+| `drawer_N_approach` | Cup in front of the item, **cup axis pointing at it** (the way the arm must go in) |
 | `dropoff` | Cup where the item is released |
 
-Each drawer has a single pose. The state machine goes 8 cm straight forward
-along the cup axis from it (`--reach` to change), turns the suction on and
-comes back to the same pose along the same line. After saving a drawer pose
-the wizard checks that line and, if it is not possible, says why (pose in
-collision, joint flip near a singularity, arm stretched / joint at its limit)
-and stays on that pose: move the arm and `Enter` again, or `n` to keep it.
+Each drawer has a single pose. `Enter` locks the servos and asks how many cm (whole,
+5 to 13) from the pump to the **first** item; pose and distance are saved together.
+The state machine goes that far straight forward along the cup axis from it, turns the suction on and
+comes back to the same pose along the same line. The drawer is saved **only if
+that distance + 5 cm is possible** (the third item). If not, nothing is saved and the
+wizard shows the error and the same pose again (it cannot be skipped after an error).
+The cup may roll about its own axis along the line, its direction does not change.
 If you press `Enter` while the arm is still
 exactly at another saved pose (it has not moved), the wizard asks again.
 
 Keys: `Enter` save, `r` release servos (real only), `n` skip, `b` back, `q` quit.
-Re-teach part of the cell: `TEACH.sh real 2` (drawer 2), `TEACH.sh real dropoff`, `TEACH.sh real home`.
+Re-teach part of the cell: `TEACH.sh real B` (drawer B), `TEACH.sh real dropoff`, `TEACH.sh real home`.
 Poses go to `config/drawer_poses_real.yaml` (or `_sim.yaml`). The previous file
 is kept as `.bak`.
 
 ## State machine
 
 ```
-IDLE -> GO_HOME -> GO_DRAWER -> APPROACH* (8 cm forward) -> SUCTION_ON -> RETRACT* (back to the drawer pose)
+IDLE -> GO_HOME -> GO_DRAWER -> APPROACH* (taught distance, + 2.5, + 5 cm) -> SUCTION_ON -> RETRACT* (back to the drawer pose)
      -> BACK_TO_HOME -> GO_DROPOFF -> RELEASE -> RETURN_HOME -> IDLE
-* straight line along the cup axis (--linear-speed, default 2 cm/s); the rest are free moves
+* straight line along the cup axis (--linear-speed, default 3 cm/s); the rest are free moves
 any error -> ERROR -> straight back out (if inside) -> home (if near the cabinet)
           -> release at the dropoff (if held) -> home -> IDLE
 ```
+
+**Distance.** Nothing is asked while running. The first access to a drawer goes
+the taught distance; each time the suction is turned on there, the next access to
+that same drawer (even after others in between) goes **2.5 cm further**,
+to the item behind. Each drawer gives **3 items**; a 4th access is refused. The count restarts when the program is restarted (do it after
+refilling) or the drawer is re-taught. There is no vacuum sensor: a pick that
+grabbed nothing also counts.
 
 The whole sequence is the `CYCLE` table in `state_machine.py`. Keys pressed
 during a cycle are ignored. Before every straight move the path is checked:
@@ -93,15 +102,16 @@ asks for confirmation before its first move to `home`.
 ```text
 drawer_picking/
 ├── docker-compose.yml        # container drawer_picking_ros2, cobot packages mounted (not copied)
-├── config/                   # taught poses: drawer_poses_real.yaml, drawer_poses_sim.yaml
+├── config/                   # taught poses: drawer_poses_real.yaml (drawer_poses_sim.yaml only if you teach in sim)
 ├── scripts/                  # RUN_SIM, RUN_REAL, TEACH, RUN_STATE_MACHINE (+ common.sh)
 └── ros2_ws/src/drawer_picking/
     ├── drawer_picking/
     │   ├── state_machine.py  # the cycle (pure Python, unit tested)
     │   ├── poses.py          # pose names, example poses, load/save, checks
     │   ├── robot.py          # free moves (/move_action), straight lines (/compute_cartesian_path), bridge services
-    │   ├── main.py           # drawer_state_machine: keys 1-4
+    │   ├── main.py           # drawer_state_machine: keys a/b/c
     │   ├── teach.py          # drawer_teach: configuration stage
+    │   ├── prompt.py         # asks the pump -> first item distance (teach)
     │   ├── keyboard.py       # single-key input
     │   └── cabinet.py        # shows the example cabinet in RViz
     ├── launch/drawer_cell.launch.py   # cobot MoveIt + RViz + cabinet pose (CABINET)
@@ -118,12 +128,12 @@ From the `cobot` submodule it uses `mycobot_description` (URDF),
 ## Example cell (simulation)
 
 The KKS5 wall cabinet is shown 0.30 m in front of the robot. It is a visual
-reference only, not a planning obstacle. The four example drawers are the
+reference only, not a planning obstacle. The three example drawers are
 central bins of its two upper rows. The example poses use different wrist
 configurations per drawer, so the wizard and the state machine warn about
 big joint swings between `home` and the drawers; teach the real cell with a
-similar wrist to avoid that. Seen from the robot: `1` upper-left,
-`2` upper-right, `3` lower-left, `4` lower-right.
+similar wrist to avoid that. Seen from the robot: `A` upper-left,
+`B` upper-right, `C` lower-left.
 
 ## Tests
 

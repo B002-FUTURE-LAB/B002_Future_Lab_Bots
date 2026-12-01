@@ -6,11 +6,16 @@ Each drawer has ONE taught pose (drawer_N_approach), in front of the item.
 
 home is the initial and the safe pose: every trip to a drawer starts and ends there.
 
-  IDLE -> GO_HOME (free) -> GO_DRAWER (free, to the taught pose)
-       -> APPROACH (line, `reach` m forward along the cup axis) -> SUCTION_ON
+  IDLE -> GO_HOME (free) -> GO_DRAWER (free, to the taught pose; in front of the drawer)
+       -> APPROACH (line, the taught distance + `step` per previous access, forward along the cup axis) -> SUCTION_ON
        -> RETRACT (line, back to the taught pose the same way)
        -> BACK_TO_HOME (free) -> GO_DROPOFF (free) -> RELEASE
        -> RETURN_HOME (free) -> IDLE
+
+The distance to the first item of each drawer is taught. Each time the suction is
+turned on in a drawer, the next access to that SAME drawer (even after visiting
+others in between) goes `step` m further: the item behind the one already taken.
+After `items` accesses the drawer is empty and is refused.
 
 On any error, only known-safe paths are used:
   ERROR -> if inside a drawer: straight line back out
@@ -23,6 +28,7 @@ On any error, only known-safe paths are used:
     linear(pose_name, joints)   straight-line move, raises an exception on failure
     forward(label, distance)    straight line `distance` m along the cup axis, from where it is
     pump(on)
+`distances` is drawer -> taught m to its first item.
 """
 import time
 
@@ -48,10 +54,13 @@ OUT_STATES = {out for out, _ in INSIDE.values()}
 
 
 class DrawerStateMachine:
-    def __init__(self, robot, poses, drawers=(1, 2, 3, 4), settle=1.0,
-                 on_state=print, sleep=time.sleep, reach=0.08):
+    def __init__(self, robot, poses, distances, drawers=('A', 'B', 'C'), settle=1.0,
+                 on_state=print, sleep=time.sleep, step=0.025, items=3):
         self.robot = robot
-        self.reach = reach            # m forward from the drawer pose to the item
+        self.distances = distances
+        self.step = step              # m further at each access to the same drawer
+        self.items = items            # accesses allowed per drawer
+        self.taken = {}               # drawer -> (its taught pose and distance, items taken)
         self.poses = poses
         self.drawers = drawers
         self.settle = settle          # seconds to wait after switching the pump
@@ -78,6 +87,21 @@ class DrawerStateMachine:
         self.sleep(self.settle)
         self.holding = on
 
+    def _taught(self, drawer):
+        return list(self.poses[f'drawer_{drawer}_approach']), self.distances[drawer]
+
+    def items_taken(self, drawer):
+        """Items taken from a drawer; 0 again if it was re-taught."""
+        taught, count = self.taken.get(drawer, (None, 0))
+        return count if taught == self._taught(drawer) else 0
+
+    def is_empty(self, drawer):
+        return self.items_taken(drawer) >= self.items
+
+    def item_distance(self, drawer):
+        """m forward from the drawer pose to the next item."""
+        return self.distances[drawer] + self.items_taken(drawer) * self.step
+
     def go_home(self):
         self._set('RETURN_HOME')
         self._move('home')
@@ -85,7 +109,7 @@ class DrawerStateMachine:
 
     def run_cycle(self, drawer):
         """Run the full cycle. Returns True on success, False if refused or failed."""
-        if self.state != 'IDLE' or drawer not in self.drawers:
+        if self.state != 'IDLE' or drawer not in self.drawers or self.is_empty(drawer):
             return False
         try:
             for state, action, arg in CYCLE:
@@ -99,9 +123,11 @@ class DrawerStateMachine:
                 elif action == 'linear':
                     self._linear(arg.format(d=drawer))
                 elif action == 'forward':
-                    self.robot.forward(arg.format(d=drawer), self.reach)
+                    self.robot.forward(arg.format(d=drawer), self.item_distance(drawer))
                 else:
                     self._pump(arg)
+                    if arg:      # item taken: the next one is behind it
+                        self.taken[drawer] = (self._taught(drawer), self.items_taken(drawer) + 1)
                 if state in OUT_STATES:
                     self.back_out = None
                 if state == NEAR_CABINET_UNTIL:

@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip('rclpy')   # robot.py imports ROS messages; runs inside the container
 
-from drawer_picking.robot import check_straight, cup_axis, retime  # noqa: E402
+from drawer_picking.robot import check_straight, cup_axis, retime, rolled  # noqa: E402
 
 DOWN = (1.0, 0.0, 0.0, 0.0)                      # 180 deg about x: cup axis = -z
 
@@ -48,3 +48,14 @@ def test_retime_slows_down_only():
     assert traj.points[0].time_from_start.sec == 4 and list(traj.points[0].velocities) == [0.25]
     retime(traj, 1.0)
     assert traj.points[0].time_from_start.sec == 4
+
+
+def test_roll_keeps_the_cup_axis_and_unit_norm():
+    q = (0.1, 0.7, -0.1, 0.7)
+    n = math.sqrt(sum(v * v for v in q))
+    q = tuple(v / n for v in q)
+    for angle in (0.5, -2.0):
+        turned = rolled(q, angle)
+        assert cup_axis(turned) == pytest.approx(cup_axis(q))
+        assert sum(v * v for v in turned) == pytest.approx(1)
+    assert rolled(q, 0.0) == pytest.approx(q)

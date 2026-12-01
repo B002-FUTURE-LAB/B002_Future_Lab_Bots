@@ -10,9 +10,11 @@ Joint order: joint1..joint6, radians.
 All taught by hand: home, drawer_N_approach, dropoff. home is the initial
 and the safe pose: every trip to a drawer starts and ends there. Each drawer has
 ONE pose (drawer_N_approach): the cup in front of the item, pointing at it.
-From there the state machine goes REACH m forward in a straight line along
-the cup axis, turns the suction on and comes back to the same pose along
-the same line. The dropoff is reached with a free move (no straight line).
+Taught with it: drawer_N_distance, whole cm from the cup to the FIRST item.
+From there the state machine goes that far (+ STEP_CM per access, ITEMS accesses)
+forward in a straight line along the cup axis, turns the suction on and comes
+back to the same pose along the same line. TEACH only saves a drawer if the
+deepest of those lines is possible, so a drawer always has to be taught. The dropoff is reached with a free move (no straight line).
 """
 import os
 import shutil
@@ -30,26 +32,27 @@ JOINT_LIMITS = [
     (-2.6179, 2.6179), (-2.7052, 2.7925), (-3.14159, 3.14159),
 ]
 
-DRAWERS = (1, 2, 3, 4)
+DRAWERS = ('A', 'B', 'C')
 
-REACH = 0.08   # m, straight line forward from drawer_N_approach to the item, along the cup axis
+MIN_CM, MAX_CM = 5, 13   # taught distance from the cup to the first item, whole cm
+STEP_CM = 2.5            # the next item of a drawer is this much further
+ITEMS = 3                # accesses per drawer: taught distance, + STEP_CM, + 2 * STEP_CM
+EXTRA_CM = STEP_CM * (ITEMS - 1)   # TEACH only saves a drawer if distance + this is possible
 
 POSE_FILES = {
     'sim': '/root/drawer_config/drawer_poses_sim.yaml',
     'real': '/root/drawer_config/drawer_poses_real.yaml',
 }
 
-# Example cell (simulation): cabinet of drawer_cell.launch.py, the 4 central
-# bins of its two upper rows. Seen from the robot: 1 upper-left,
-# 2 upper-right, 3 lower-left, 4 lower-right. Computed with MoveIt IK.
+# Example cell (simulation): cabinet of drawer_cell.launch.py, 3 of the
+# central bins of its two upper rows. Seen from the robot: A upper-left,
+# B upper-right, C lower-left. Computed with MoveIt IK.
 # home (initial and safe pose): cup 13 cm in front of the base, pointing at the cabinet.
-# The item is REACH m in front of each drawer pose, along the cup axis.
 DEFAULT_POSES = {
     'home': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
-    'drawer_1_approach': [0.9152, -1.7336, 1.8125, -1.4751, -2.4366, 2.0186],
-    'drawer_2_approach': [-0.2007, -0.4694, -0.3141, -1.4724, 2.4829, -2.9624],
-    'drawer_3_approach': [0.2857, -2.2678, 1.8266, -1.12, 1.1229, -2.5429],
-    'drawer_4_approach': [-0.2970, -0.7211, -1.3365, -0.0842, 1.8725, -2.6267],
+    'drawer_A_approach': [0.9152, -1.7336, 1.8125, -1.4751, -2.4366, 2.0186],
+    'drawer_B_approach': [-0.2007, -0.4694, -0.3141, -1.4724, 2.4829, -2.9624],
+    'drawer_C_approach': [0.2857, -2.2678, 1.8266, -1.12, 1.1229, -2.5429],
     'dropoff': [1.5625, -1.4849, -1.0785, -0.5782, 2.0861, -3.0],
 }
 
@@ -62,12 +65,30 @@ def pose_names():
     return names + ['dropoff']
 
 
-def read_file(path):
+def read_yaml(path):
     if not os.path.exists(path):
         return {}
     with open(path) as f:
-        data = yaml.safe_load(f) or {}
-    return {k: [float(v) for v in vals] for k, vals in data.items() if isinstance(vals, list)}
+        return yaml.safe_load(f) or {}
+
+
+def read_file(path):
+    return {k: [float(v) for v in vals] for k, vals in read_yaml(path).items() if isinstance(vals, list)}
+
+
+def valid_cm(cm):
+    return type(cm) is int and MIN_CM <= cm <= MAX_CM
+
+
+def load_distances(mode, path=None):
+    """drawer -> m from its taught pose to its first item. Drawers without a valid one are left out."""
+    data = read_yaml(path or POSE_FILES[mode])
+    found = {}
+    for d in DRAWERS:
+        cm = data.get(f'drawer_{d}_distance')
+        if valid_cm(cm):
+            found[d] = cm / 100
+    return found
 
 
 def load(mode, path=None):
@@ -77,20 +98,29 @@ def load(mode, path=None):
     return poses
 
 
-def save(path, name, joints):
-    """Write one pose to the YAML file (the previous file is kept as .bak)."""
-    data = read_file(path)
+def save(path, name, joints, cm=None):
+    """Write one pose, and with a drawer pose its distance in cm, to the YAML file.
+
+    Both go in the same write: a pose never ends up with the distance of an older one.
+    The previous file is kept as .bak.
+    """
+    data = read_yaml(path)
     if os.path.exists(path):
         shutil.copyfile(path, path + '.bak')
     data[name] = [round(float(v), 4) for v in joints]
+    if name.startswith('drawer_'):
+        key = name.replace('_approach', '_distance')
+        data.pop(key, None)
+        if cm is not None:
+            data[key] = cm
     with open(path, 'w') as f:
         f.write('# Drawer cell joint poses (radians, joint1..joint6). Written by TEACH.sh.\n')
         yaml.safe_dump(data, f, sort_keys=False)
 
 
-def problems(poses):
+def problems(poses, distances):
     """List what is missing or invalid (empty list = ready to run)."""
-    found = []
+    found = [f'drawer_{d}_distance: missing or not {MIN_CM}-{MAX_CM} cm' for d in DRAWERS if d not in distances]
     for name in pose_names():
         joints = poses.get(name)
         if joints is None:

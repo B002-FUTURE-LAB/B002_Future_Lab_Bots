@@ -12,7 +12,7 @@ class FakeRobot:
     """Logs moves as 'name' (free), '~name' (straight line to a pose) or '>label 8cm'
     (straight line forward). Fails once at `fail_on`.
 
-    fail_on: a log entry ('dropoff', '>drawer_2_item 8cm', 'pump_on'...);
+    fail_on: a log entry ('dropoff', '>drawer_B_item 8cm', 'pump_on'...);
     nth: fail at its nth occurrence (1 = first).
     """
 
@@ -35,38 +35,38 @@ class FakeRobot:
         self._do('~' + name)
 
     def forward(self, label, distance):
-        self._do(f'>{label} {distance * 100:.0f}cm')
+        self._do(f'>{label} {distance * 100:g}cm')
 
     def pump(self, on):
         self._do('pump_on' if on else 'pump_off')
 
 
-def make(robot=None):
+def make(robot=None, distances=None):
     states = []
-    sm = DrawerStateMachine(robot or FakeRobot(), DEFAULT_POSES, settle=0,
+    sm = DrawerStateMachine(robot or FakeRobot(), DEFAULT_POSES, distances or dict.fromkeys('ABC', 0.08), settle=0,
                             on_state=states.append, sleep=lambda s: None)
     return sm, states
 
 
 def test_cycle_order():
     sm, states = make()
-    assert sm.run_cycle(2)
+    assert sm.run_cycle('B')
     assert sm.robot.log == [
-        'home', 'drawer_2_approach', '>drawer_2_item 8cm', 'pump_on', '~drawer_2_approach', 'home',
+        'home', 'drawer_B_approach', '>drawer_B_item 8cm', 'pump_on', '~drawer_B_approach', 'home',
         'dropoff', 'pump_off', 'home']
-    assert states[0] == 'GO_HOME (drawer 2)' and states[-1] == 'IDLE'
+    assert states[0] == 'GO_HOME (drawer B)' and states[-1] == 'IDLE'
 
 
 def test_drawer_in_and_out_are_straight_lines():
     sm, _ = make()
-    sm.run_cycle(1)
+    sm.run_cycle('A')
     log = sm.robot.log
-    i = log.index('>drawer_1_item 8cm')
-    assert log[i - 1] == 'drawer_1_approach' and log[i + 2] == '~drawer_1_approach'
+    i = log.index('>drawer_A_item 8cm')
+    assert log[i - 1] == 'drawer_A_approach' and log[i + 2] == '~drawer_A_approach'
     assert log[i - 2] == 'home' and log[i + 3] == 'home', 'goes through home both ways'
 
 
-@pytest.mark.parametrize('drawer', [1, 2, 3, 4])
+@pytest.mark.parametrize('drawer', ['A', 'B', 'C'])
 def test_each_drawer_uses_its_own_poses(drawer):
     sm, _ = make()
     assert sm.run_cycle(drawer)
@@ -74,66 +74,118 @@ def test_each_drawer_uses_its_own_poses(drawer):
     assert f'~drawer_{drawer}_approach' in sm.robot.log, 'back to the same single pose'
 
 
-def test_reach_distance_is_configurable():
+def forwards(sm):
+    return [entry for entry in sm.robot.log if entry.startswith('>')]
+
+
+def test_each_drawer_uses_its_taught_distance():
+    sm, _ = make(distances={'A': 0.08, 'B': 0.12, 'C': 0.13})
+    for d in 'ABC':
+        assert sm.run_cycle(d)
+    assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_B_item 12cm', '>drawer_C_item 13cm']
+
+
+def test_each_access_goes_further_even_with_others_in_between():
     sm, _ = make()
-    sm.reach = 0.05
-    assert sm.run_cycle(3)
-    assert '>drawer_3_item 5cm' in sm.robot.log
+    for d in 'ABAACB':
+        assert sm.run_cycle(d)
+    assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_B_item 8cm', '>drawer_A_item 10.5cm',
+                            '>drawer_A_item 13cm', '>drawer_C_item 8cm', '>drawer_B_item 10.5cm']
+
+
+@pytest.mark.parametrize('fail_on', ['>drawer_A_item 8cm', 'pump_on'])
+def test_nothing_taken_does_not_advance(fail_on):
+    sm, _ = make(FakeRobot(fail_on=fail_on))
+    assert not sm.run_cycle('A')
+    assert sm.items_taken('A') == 0
+
+
+def test_item_taken_advances_even_if_the_cycle_fails_later():
+    sm, _ = make(FakeRobot(fail_on='~drawer_A_approach'))
+    assert not sm.run_cycle('A')
+    assert sm.item_distance('A') == pytest.approx(0.105)
+
+
+@pytest.mark.parametrize('what', ['pose', 'distance'])
+def test_retaught_drawer_restarts_the_count(what):
+    sm, _ = make()
+    sm.run_cycle('A')
+    if what == 'pose':
+        sm.poses = dict(sm.poses, drawer_A_approach=[0.1] * 6)
+    else:
+        sm.distances = dict(sm.distances, A=0.09)
+    assert sm.items_taken('A') == 0
+
+
+def test_only_three_accesses_per_drawer():
+    sm, _ = make()
+    assert [sm.run_cycle('A') for _ in range(4)] == [True, True, True, False]
+    assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_A_item 10.5cm', '>drawer_A_item 13cm']
+    assert sm.state == 'IDLE' and sm.is_empty('A')
+    assert sm.run_cycle('B'), 'the other drawers are not affected'
+
+
+def test_retaught_drawer_is_full_again():
+    sm, _ = make()
+    for _ in range(3):
+        sm.run_cycle('A')
+    sm.distances = dict(sm.distances, A=0.09)
+    assert not sm.is_empty('A') and sm.run_cycle('A')
 
 
 def test_repeated_cycles():
     sm, _ = make()
-    for d in (1, 3, 1, 4, 2):
+    for d in 'ACACB':
         assert sm.run_cycle(d)
     assert sm.cycles_done == 5 and sm.robot.log.count('pump_on') == 5
 
 
 def test_refuses_invalid_drawer_or_busy():
     sm, _ = make()
-    assert not sm.run_cycle(5)
-    sm.state = 'APPROACH (drawer 1)'
-    assert not sm.run_cycle(1)
+    assert not sm.run_cycle('D')
+    sm.state = 'APPROACH (drawer A)'
+    assert not sm.run_cycle('A')
     assert sm.robot.log == []
 
 
 def test_failure_entering_drawer_backs_out_straight_then_home():
-    sm, states = make(FakeRobot(fail_on='>drawer_3_item 8cm'))
-    assert not sm.run_cycle(3)
+    sm, states = make(FakeRobot(fail_on='>drawer_C_item 8cm'))
+    assert not sm.run_cycle('C')
     assert any(s.startswith('ERROR') for s in states)
     assert 'pump_on' not in sm.robot.log
-    assert sm.robot.log[-2:] == ['~drawer_3_approach', 'home']
+    assert sm.robot.log[-2:] == ['~drawer_C_approach', 'home']
     assert sm.back_out is None and not sm.near_cabinet and sm.state == 'IDLE'
 
 
 def test_failure_leaving_drawer_with_item_backs_out_then_drops():
-    sm, _ = make(FakeRobot(fail_on='~drawer_2_approach'))
-    assert not sm.run_cycle(2)
-    assert sm.robot.log[-5:] == ['~drawer_2_approach', 'home', 'dropoff', 'pump_off', 'home']
+    sm, _ = make(FakeRobot(fail_on='~drawer_B_approach'))
+    assert not sm.run_cycle('B')
+    assert sm.robot.log[-5:] == ['~drawer_B_approach', 'home', 'dropoff', 'pump_off', 'home']
     assert not sm.holding
-    assert sm.run_cycle(2), 'accepts a new cycle after recovering'
+    assert sm.run_cycle('B'), 'accepts a new cycle after recovering'
 
 
 def test_failure_on_suction_backs_out_of_drawer():
     sm, _ = make(FakeRobot(fail_on='pump_on'))
-    assert not sm.run_cycle(4)
-    assert sm.robot.log[-2:] == ['~drawer_4_approach', 'home']
+    assert not sm.run_cycle('C')
+    assert sm.robot.log[-2:] == ['~drawer_C_approach', 'home']
 
 
 def test_failure_near_cabinet_goes_home():
-    sm, _ = make(FakeRobot(fail_on='drawer_1_approach'))
-    assert not sm.run_cycle(1)
+    sm, _ = make(FakeRobot(fail_on='drawer_A_approach'))
+    assert not sm.run_cycle('A')
     assert sm.robot.log == ['home', 'home']
 
 
 def test_dropoff_is_a_free_move():
     sm, _ = make()
-    sm.run_cycle(1)
+    sm.run_cycle('A')
     assert 'dropoff' in sm.robot.log and '~dropoff' not in sm.robot.log
 
 
 def test_failure_on_release_retries_at_the_dropoff():
     sm, _ = make(FakeRobot(fail_on='pump_off'))
-    assert not sm.run_cycle(1)
+    assert not sm.run_cycle('A')
     tail = sm.robot.log[sm.robot.log.index('dropoff') + 1:]
     assert tail == ['dropoff', 'pump_off', 'home']
     assert tail.count('home') == 1, 'the dropoff is not near the cabinet'
@@ -147,6 +199,6 @@ def test_failed_recovery_turns_pump_off():
             super().move(name, joints)
 
     sm, states = make(Broken())
-    assert not sm.run_cycle(1)
+    assert not sm.run_cycle('A')
     assert 'recovery failed' in states[-2] and sm.robot.log[-1] == 'pump_off'
     assert not sm.holding and sm.state == 'IDLE'

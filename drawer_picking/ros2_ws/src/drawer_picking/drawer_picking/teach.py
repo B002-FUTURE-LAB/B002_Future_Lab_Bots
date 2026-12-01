@@ -1,20 +1,20 @@
 """drawer_teach: configuration stage. Only saves poses; it never moves the arm.
 
-Order: home, drawer_1..4_approach, dropoff. Put the arm in the pose
+Order: home, drawer_A..C_approach, dropoff. Put the arm in the pose
 (simulation: gimbal in RViz + Plan & Execute; real robot: [r] and move it by
-hand) and press Enter. Enter always saves.
+hand) and press Enter.
 
-Each drawer has ONE pose: the cup --reach m (default 0.08) in front of the
-item, pointing at it. The state machine does the rest: straight in along the
-cup axis by --reach, suction, straight back out to this pose. After saving a
-drawer pose the wizard checks that line and warns if it is not possible
-(the pose is kept; move the arm and press Enter again to replace it).
+Each drawer has ONE pose: the cup in front of the item, pointing at it. The
+state machine does the rest: straight in along the cup axis, suction, straight
+back out to this pose, 3 times per drawer, 2.5 cm further each time. After Enter
+the wizard asks the distance from the pump to the FIRST item (whole cm, 5-13) and
+saves both ONLY if the line of that distance + 5 cm is possible.
 The dropoff has no straight line: the arm goes there with a free move.
 
 Keys: Enter save | r release servos (real robot, HOLD THE ARM) | n skip | b back | q quit
 
-Usage: ros2 run drawer_picking drawer_teach --mode sim|real [--reach 0.08] [pose names or 1-4 ...]
-  e.g. "2" teaches only drawer 2; "dropoff" only the dropoff point; "home".
+Usage: ros2 run drawer_picking drawer_teach --mode sim|real [pose names or A-C ...]
+  e.g. "B" teaches only drawer B; "dropoff" only the dropoff point; "home".
 """
 import argparse
 import sys
@@ -24,6 +24,7 @@ import rclpy
 
 from drawer_picking import poses
 from drawer_picking.keyboard import Keyboard
+from drawer_picking.prompt import ask_distance
 from drawer_picking.robot import Robot
 
 HELP = {
@@ -33,9 +34,9 @@ HELP = {
 }
 for d in poses.DRAWERS:
     HELP[f'drawer_{d}_approach'] = (
-        f'Cup in front of the item in drawer {d}, at the reach distance, cup axis pointing at it '
-        '(the way the arm must go in). The state machine goes straight in along that axis, '
-        'turns the suction on and comes straight back here.')
+        f'Cup in front of the item in drawer {d}, cup axis pointing at it '
+        '(the way the arm must go in). Enter asks the distance to the first item and saves only if '
+        f'the arm can go that far + {poses.EXTRA_CM:g} cm straight ahead.')
 
 
 MOVE_HINT = {
@@ -43,8 +44,6 @@ MOVE_HINT = {
            'MotionPlanning "Joints" tab) and wait for the arm to get there.',
     'real': 'Press [r], move the arm by hand, then Enter.',
 }
-REACH_HINT = ('Keep the elbow and wrist bent (a stretched arm cannot go further forward), '
-              'keep joints away from their limits and the cup pointing at the item, and Enter again; or [n] to keep this pose and go on.')
 
 
 def fmt(joints):
@@ -52,14 +51,14 @@ def fmt(joints):
 
 
 def selected_poses(tokens):
-    """'2' -> drawer 2 pose, 'dropoff' -> dropoff, else exact names."""
+    """'B' -> drawer B pose, 'dropoff' -> dropoff, else exact names."""
     valid = poses.pose_names()
     if not tokens:
         return valid
-    chosen = [f'drawer_{t}_approach' if t.isdigit() else t for t in tokens]
+    chosen = [f'drawer_{t.upper()}_approach' if t.upper() in poses.DRAWERS else t for t in tokens]
     unknown = set(chosen) - set(valid)
     if unknown:
-        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or 1-4')
+        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or A-C')
     return [n for n in valid if n in chosen]
 
 
@@ -72,24 +71,41 @@ def same_as(joints, saved, name):
     return None
 
 
-def teach(robot, mode, steps, reach):
+def next_key(kb):
+    """Wait for a key."""
+    while True:
+        key = kb.get()
+        if key is not None:
+            return key
+
+
+def teach(robot, mode, steps):
     path = poses.POSE_FILES[mode]
     released = False
     confirm = None          # pose waiting for a second Enter (arm did not move)
-    keys = '[Enter] save  ' + ('[r] release servos  ' if mode == 'real' else '') + '[n] skip  [b] back  [q] quit'
+    failed = None           # pose whose last try was refused: it cannot be skipped
 
     i = 0
     with Keyboard() as kb:
         try:
             while i < len(steps):
                 name = steps[i]
-                print(f'\n--- {i + 1}/{len(steps)}: {name} ---\n  {HELP[name]}')
-                print(f'  saved: {fmt(poses.load(mode).get(name))}\n  {keys}')
+                keys = ('[Enter] save  ' + ('[r] release servos  ' if mode == 'real' else '')
+                        + ('' if failed == name else '[n] skip  ') + '[b] back  [q] quit')
+                print(f'\n--- {i + 1}/{len(steps)}: {name} ---')
+                if failed != name:
+                    print(f'  {HELP[name]}\n  saved: {fmt(poses.load(mode).get(name))}')
+                print(f'  {keys}')
+                busy = True
                 while True:
+                    if busy:                             # keys typed while saving / releasing
+                        kb.flush()
+                        busy = False
                     key = kb.get()
                     if key is None:
                         continue
-                    if key in '\r\n':
+                    busy = True
+                    if key in ('\r', '\n'):
                         time.sleep(0.5)                  # let the readings settle
                         joints = list(robot.joints)
                         same = same_as(joints, poses.load(mode), name)
@@ -105,19 +121,29 @@ def teach(robot, mode, steps, reach):
                                 released = False
                         except RuntimeError as err:
                             print(f'  warning: {err}')
-                        poses.save(path, name, joints)
-                        print(f'  saved {name} = {fmt(joints)}')
-                        if name.startswith('drawer_'):
-                            try:
-                                why = robot.check_forward(joints, reach)
-                            except RuntimeError as err:
-                                why = str(err)
-                            if why:
-                                print(f'  WARNING: the {reach * 100:.0f} cm straight line forward along the '
-                                      f'cup axis is not possible from here: {why}.\n'
-                                      f'  The cycle would stop at this drawer. {REACH_HINT}')
+                        cm = None
+                        if name.startswith('drawer_'):       # servos locked: the arm holds still to measure
+                            kb.flush()
+                            cm = ask_distance(lambda: next_key(kb), name.split('_')[1])
+                            if cm is None:
+                                print(f'  {name} not saved (pose and distance are saved together).\n  {keys}')
                                 continue
-                            print(f'  OK: {reach * 100:.0f} cm straight forward along the cup axis is reachable.')
+                            why = None
+                            for extra in range(poses.ITEMS - 1, -1, -1):     # deepest item first
+                                reach = cm + extra * poses.STEP_CM
+                                try:
+                                    why = robot.check_forward(joints, reach / 100)
+                                except RuntimeError as err:
+                                    why = str(err)
+                                if why:
+                                    break
+                            if why:
+                                failed = name
+                                print(f'\n  ERROR: {name} not saved ({reach:g} cm forward: {why})')
+                                break
+                        poses.save(path, name, joints, cm)
+                        print(f'  saved {name} = {fmt(joints)}' + (f', first item at {cm} cm' if cm else ''))
+                        failed = None
                         i += 1
                     elif key == 'r' and mode == 'real':
                         print('  HOLD THE ARM - releasing servos in 2 s...')
@@ -128,9 +154,10 @@ def teach(robot, mode, steps, reach):
                         except RuntimeError as err:
                             print(f'  error: {err}')
                         continue
-                    elif key == 'n':
+                    elif key == 'n' and failed != name:
                         i += 1
                     elif key == 'b':
+                        failed = None
                         i = max(0, i - 1)
                     elif key == 'q':
                         return
@@ -145,9 +172,7 @@ def teach(robot, mode, steps, reach):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='real')
-    parser.add_argument('--reach', type=float, default=poses.REACH,
-                        help='m from each drawer pose forward to the item, along the cup axis (check only)')
-    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer numbers or "dropoff"')
+    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters or "dropoff"')
     args, ros_args = parser.parse_known_args()
     steps = selected_poses(args.only)
 
@@ -159,11 +184,11 @@ def main():
         how = ('press [r], move the arm by hand, then Enter' if args.mode == 'real'
                else 'drag the gimbal in RViz, Plan & Execute, then Enter')
         print(f'\nTEACH ({args.mode}): {len(steps)} pose(s). For each one: {how}.')
-        teach(robot, args.mode, steps, args.reach)
+        teach(robot, args.mode, steps)
         taught = poses.load(args.mode)
         for warning in poses.warnings(taught):
             print(f'\nWARNING: {warning}')
-        missing = poses.problems(taught)
+        missing = poses.problems(taught, poses.load_distances(args.mode))
         if missing:
             print('\nStill missing:\n  ' + '\n  '.join(missing))
         else:

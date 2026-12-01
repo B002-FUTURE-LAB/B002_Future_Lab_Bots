@@ -1,8 +1,8 @@
 # Pick Items from the Drawer Cabinet
 
-You want the MyCobot 280 to fetch an item from one of four drawers, release
+You want the MyCobot 280 to fetch an item from one of three drawers (`A`, `B`, `C`), release
 it at a dropoff point, and return home. You choose the drawer with the keys
-`1` to `4`, as many times as you want.
+`a`, `b` and `c`, up to three times each.
 
 You teach the target poses by hand first (configuration stage), then the
 state machine moves through them. Everything is in the `drawer_picking/`
@@ -19,12 +19,12 @@ folder at the repository root; its `README.md` lists the files.
 
 | Item | Value | Source |
 | :--- | :--- | :--- |
-| Cycle | `IDLE`, `safe`, drawer approach, straight in, suction on, straight out, `safe`, dropoff (free move), release, `home` | `CYCLE` in `state_machine.py` |
-| Straight-line moves | Cup tip on a straight line along the cup axis, at `--linear-speed` (default 0.02 m/s). Checked before moving: within 5 deg of the cup axis, no cup tilt, 100% reachable. | `linear()` in `robot.py` |
+| Cycle | `IDLE`, `safe`, drawer approach, straight in (taught distance; 2.5 cm more at each access to the same drawer, 3 accesses), suction on, straight out, `safe`, dropoff (free move), release, `home` | `CYCLE` in `state_machine.py` |
+| Straight-line moves | Cup tip on a straight line along the cup axis, at `--linear-speed` (default 0.03 m/s). Checked before moving: within 5 deg of the cup axis, no cup tilt, 100% reachable. | `linear()` in `robot.py` |
 | Error handling | Any failure: straight back out if inside a drawer, `safe` if near the cabinet, release the item at the dropoff if held, `home`, `IDLE` | `state_machine.py` |
-| Poses | Taught: `home`, `safe`, `drawer_N_pick` (N = 1..4), `dropoff`. Generated: `drawer_N_approach` (8 cm back along the cup axis). Radians. | `poses.py` |
+| Poses | Taught: `home`, `safe`, `drawer_N_pick` (N = A, B, C), `dropoff`. Generated: `drawer_N_approach` (8 cm back along the cup axis). Radians. | `poses.py` |
 | Real robot poses | Only poses taught with `TEACH.sh real`. No fallback to the simulation poses. | `config/drawer_poses_real.yaml` |
-| Simulation poses | Preselected example, optional overrides | `poses.py`, `config/drawer_poses_sim.yaml` |
+| Simulation poses | `home` and dropoff preselected; drawers must be taught | `poses.py`, `config/drawer_poses_sim.yaml` |
 | Example cabinet | KKS5 wall cabinet, 0.30 m in front of the robot, visual only (not a planning obstacle) | `CABINET` in `launch/drawer_cell.launch.py` |
 
 ---
@@ -54,12 +54,14 @@ cd ~/B002_Future_Lab_Bots/drawer_picking
 ./scripts/RUN_STATE_MACHINE.sh sim
 ```
 
-Press `1` (no `Enter` needed).
+Teach the drawers once with `./scripts/TEACH.sh sim A B C`, then run the command
+above and press `a` (no `Enter` needed).
 
 **Check:** the terminal prints the states from
-`[STATE] GO_SAFE (drawer 1)` to `[STATE] IDLE`, with
-`-> drawer_1_pick (straight line, 8.0 cm)` on the way in, then
-`Drawer 1 done`. Press `2`, `3`, `4` or `1` again to repeat.
+`[STATE] GO_SAFE (drawer A)` to `[STATE] IDLE`, with
+`-> drawer_A_item (straight line, 8.0 cm forward)` on the way in, then
+`Drawer A done`. Press `a` again: the arm goes 2.5 cm further
+(3 accesses per drawer).
 
 ### Step 3: Run the Unit Tests
 
@@ -100,12 +102,14 @@ In a second terminal:
 ```
 
 The wizard **only saves poses; it never moves the arm**. It asks, in order,
-for `home`, `safe`, `drawer_1_pick` to `drawer_4_pick` and `dropoff`. For
+for `home`, `safe`, `drawer_A_pick` to `drawer_C_pick` and `dropoff`. For
 each pose:
 
 1. Press `r`. After 2 seconds the servos go limp: **hold the arm**.
 2. Move the arm by hand to the pose.
-3. Press `Enter`. The position is saved and the servos lock.
+3. Press `Enter`. The servos lock and the position is saved. At a drawer it first
+   asks how many cm (whole, 5 to 13) from the pump to the first item, and saves
+   only if that distance + 5 cm is possible.
 
 For `drawer_N_pick`, `Enter` also stores the approach pose,
 8 cm straight back along the cup axis, or as far as reachable down to 3 cm
@@ -135,7 +139,7 @@ Tips:
   wizard warns if a joint turns more than 1.5 rad between `safe` and a drawer.
 - At `drawer_N_pick`, point the cup axis the way the arm must enter the
   drawer, and check that 8 cm back along it is outside the drawer.
-- To re-teach part of the cell: `./scripts/TEACH.sh real 2` (drawer 2),
+- To re-teach part of the cell: `./scripts/TEACH.sh real B` (drawer B),
   `./scripts/TEACH.sh real dropoff` or `./scripts/TEACH.sh real safe`. The
   previous file is kept as `.bak`.
 
