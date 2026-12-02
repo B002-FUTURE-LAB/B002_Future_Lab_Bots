@@ -1,9 +1,14 @@
 """drawer_state_machine: press A or B to fetch an item from that drawer.
 
-Keys: a/b drawer, h home, q quit. Goes the taught distance into the drawer, and
+Keys: a/b drawer, g gesture, h home, q quit. Goes the taught distance into the drawer, and
 2.5 cm further at each new access to the same drawer, 3 accesses per drawer.
 
+g (gesture): the arm goes to the taught look pose, the camera watches the person,
+who shows 1 finger (drawer A) or 2 (drawer B); then the normal cycle runs.
+Camera: --camera auto (PC webcam, simulation) or the Nano MJPEG stream URL (real robot).
+
 Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.3] [--linear-speed 0.03]
+       [--camera auto|N|URL] [--gesture-hold 1.5] [--gesture-timeout 30] [--no-window]
 """
 import argparse
 import queue
@@ -13,11 +18,12 @@ import threading
 import rclpy
 
 from drawer_picking import poses
+from drawer_picking.gesture import GestureReader
 from drawer_picking.keyboard import Keyboard
 from drawer_picking.robot import Robot
 from drawer_picking.state_machine import DrawerStateMachine
 
-MENU = '\n  Keys: [A] [B] drawer   [h] home   [q] quit\n'
+MENU = '\n  Keys: [A] [B] drawer   [g] gesture (1 finger = A, 2 = B)   [h] home   [q] quit\n'
 
 
 def main():
@@ -27,6 +33,11 @@ def main():
     parser.add_argument('--linear-speed', type=float, default=0.03,
                         help='straight-line moves (in/out of the drawer): cup speed, m/s')
     parser.add_argument('--settle', type=float, default=1.0, help='seconds to wait after the pump')
+    parser.add_argument('--camera', default='auto',
+                        help='gesture camera: auto (first /dev/video*), an index, or an MJPEG URL (Nano)')
+    parser.add_argument('--gesture-hold', type=float, default=1.5, help='seconds the fingers must be held')
+    parser.add_argument('--gesture-timeout', type=float, default=30.0, help='seconds to wait for a gesture')
+    parser.add_argument('--no-window', action='store_true', help='do not show the camera window')
     args, ros_args = parser.parse_known_args()
 
     pose_set = poses.load(args.mode)
@@ -49,6 +60,18 @@ def main():
                             on_state=lambda state: log.info(f'[STATE] {state}'), step=poses.STEP_CM / 100,
                             items=poses.ITEMS)
     stop = threading.Event()
+    reader = GestureReader(args.camera, args.gesture_hold, window=not args.no_window, log=log.info)
+    by_fingers = {i + 1: d for i, d in enumerate(poses.DRAWERS)}       # 1 -> A, 2 -> B
+
+    def identify(drawers):
+        """IDENTIFY_DRAWER: number of fingers -> drawer (only drawers that still have items)."""
+        choices = {n: d for n, d in by_fingers.items() if d in drawers}
+        n = reader.read(choices, args.gesture_timeout)
+        if n is None:
+            log.warn(f'No gesture in {args.gesture_timeout:g} s (or cancelled).')
+            return None
+        log.info(f'{n} finger(s): drawer {choices[n]}')
+        return choices[n]
 
     def read_keys():
         with Keyboard() as kb:
@@ -74,6 +97,19 @@ def main():
                 break
             if key == 'h':
                 sm.go_home()
+            elif key == 'g':
+                fresh, distances = poses.load(args.mode), poses.load_distances(args.mode)
+                missing = poses.problems(fresh, distances, gesture=True)
+                if missing:
+                    log.error('Not ready: ' + '; '.join(missing) + f'. Teach: ./scripts/TEACH.sh {args.mode} look')
+                    continue
+                sm.poses, sm.distances = fresh, distances
+                if not sm.available():
+                    log.warn('All drawers are empty. Refill them and restart the program.')
+                else:
+                    drawer = sm.run_by_gesture(identify)
+                    if drawer:
+                        log.info(f'Drawer {drawer} done ({sm.cycles_done} cycles so far).')
             elif key.upper() in poses.DRAWERS:
                 fresh, distances = poses.load(args.mode), poses.load_distances(args.mode)
                 missing = poses.problems(fresh, distances)

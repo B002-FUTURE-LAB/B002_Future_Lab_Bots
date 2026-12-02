@@ -2,11 +2,15 @@
 # Configuration stage: saves the poses of the cycle (never moves the arm).
 # Needs RUN_REAL.sh (or RUN_SIM.sh) running in another terminal.
 #
-#   ./scripts/TEACH.sh real            home, drawer_A..C_approach, dropoff
-#   ./scripts/TEACH.sh real B          only drawer B
+#   ./scripts/TEACH.sh real            home, look, drawer_A_approach, drawer_B_approach, dropoff
+#   ./scripts/TEACH.sh real look       only the look pose (camera facing the person, gesture mode)
+#   ./scripts/TEACH.sh real B          only drawer B (the other poses stay as saved)
+#   ./scripts/TEACH.sh real home B     home and drawer B
+#   ./scripts/TEACH.sh real --missing  only the poses not saved yet
 #   ./scripts/TEACH.sh real dropoff    only the dropoff point
 #
 # Real robot: [r] release servos (HOLD THE ARM), move it by hand, [Enter] save + lock.
+# [k] keeps the saved pose (also after a refused try); nothing is overwritten unless saved with Enter.
 # Simulation: drag the gimbal in RViz, Plan & Execute, [Enter].
 # Drawer pose: cup in front of the item, pointing at it. Enter asks the distance to the first
 # item (whole cm, 5-13) and saves both only if that distance + 5 cm is possible.

@@ -46,3 +46,33 @@ ros() {
   local tty=-i; [ -t 0 ] && tty=-it
   docker exec $tty -e DISPLAY="${DISPLAY:-:0}" "$CONTAINER" bash -c "$ROS_ENV; $*"
 }
+
+# --- gesture camera ----------------------------------------------------------
+
+# mediapipe (in the image) needs numpy >= 1.20; the image has 1.17 from apt. Once per container.
+ensure_vision() {
+  docker exec "$CONTAINER" python3 -c "import matplotlib; matplotlib.use('Agg'); import mediapipe" >/dev/null 2>&1 && return
+  echo "Installing numpy >= 1.20 for mediapipe (once per container)..."
+  docker exec "$CONTAINER" pip3 install -q "numpy>=1.20,<1.25" \
+    || echo "WARNING: could not install numpy (no internet?). Gesture mode (key g) will not work."
+}
+
+# Camera for the gesture mode, as --camera understands it. Sets CAMERA.
+#   sim:  the PC webcam. The container only sees the /dev/video* that existed when it
+#         started; it is privileged, so the missing device nodes are created (no restart).
+#   real: the cobot camera, streamed by the Jetson Nano (RUN_REAL.sh starts the stream).
+camera_source() {
+  if [ "$MODE" = sim ]; then
+    for dev in /dev/video*; do
+      [ -e "$dev" ] || continue
+      docker exec "$CONTAINER" test -e "$dev" && continue
+      docker exec "$CONTAINER" bash -c "mknod $dev c $((16#$(stat -c %t "$dev"))) $((16#$(stat -c %T "$dev"))) && chmod 666 $dev"
+    done
+    CAMERA=auto
+  else
+    local env_file="$ROOT/../future_lab_control_center/.env"
+    [ -f "$env_file" ] && { set -a; source "$env_file"; set +a; }
+    CAMERA="http://${JETSON_NANO_IP:-192.168.0.62}:8080/stream.mjpg"
+  fi
+  xhost +local:root >/dev/null 2>&1    # camera window
+}

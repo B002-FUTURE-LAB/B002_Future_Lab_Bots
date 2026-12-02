@@ -34,7 +34,7 @@ from rclpy.executors import MultiThreadedExecutor
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 
-from drawer_picking.poses import JOINT_NAMES
+from drawer_picking.poses import JOINT_LIMITS, JOINT_NAMES
 
 GROUP = 'mycobot_arm'
 BASE = 'mycobot_base_link'
@@ -45,6 +45,8 @@ TILT_TOLERANCE_DEG = 5.0        # and keep the cup pointing the same way (roll a
 # care, and it frees lines that would push joint 6 (coaxial with the cup) past its limit.
 ROLLS = (0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0)
 MAX_JOINT_STEP = 0.2            # rad between path points; more = IK flip, refuse
+STEP_M = 0.005                  # straight-line paths: one IK point every 5 mm
+NEAR_LIMIT = 0.05               # rad: a joint this close to its limit is "at the limit"
 
 
 def wait(future, timeout):
@@ -101,6 +103,23 @@ def check_straight(start, goal):
         if off > AXIS_TOLERANCE_DEG:
             raise RuntimeError(f'path is {off:.1f} deg off the cup axis (max {AXIS_TOLERANCE_DEG})')
     return dist
+
+
+def flip_reason(start, prev, now, index):
+    """Why a straight line needs an IK flip between path points prev and now (point `index`).
+
+    Usually a joint has reached its limit, so the solver jumps to another arm
+    configuration; otherwise the line passes near a singularity.
+    """
+    jumping = max(range(len(now)), key=lambda k: abs(now[k] - prev[k]))
+    where = f'after {max(0, index - 1) * STEP_M * 100:g} cm'
+    flip = f'the arm would have to flip (joint{jumping + 1} jumps {abs(now[jumping] - prev[jumping]):.1f} rad)'
+    for k, (value, (lo, hi)) in enumerate(zip(prev, JOINT_LIMITS)):
+        limit = lo if abs(value - lo) < abs(value - hi) else hi
+        if abs(value - limit) < NEAR_LIMIT:
+            return (f'joint{k + 1} reaches its limit ({limit:+.2f} rad) {where} and {flip}. '
+                    f'Teach the pose with joint{k + 1} further from {limit:+.2f} (now {start[k]:+.2f})')
+    return f'the line passes near a singularity {where}: {flip}. Teach the pose with the wrist less stretched'
 
 
 def retime(traj, duration):
@@ -233,7 +252,7 @@ class Robot:
         (target.orientation.x, target.orientation.y,
          target.orientation.z, target.orientation.w) = quaternion
         req.waypoints = [target]
-        req.max_step = 0.005                  # one IK point every 5 mm
+        req.max_step = STEP_M
         req.jump_threshold = 0.0
         req.revolute_jump_threshold = jump    # 0 = no jump check
         req.avoid_collisions = avoid_collisions
@@ -245,10 +264,10 @@ class Robot:
         traj = res.solution.joint_trajectory
         order = [traj.joint_names.index(n) for n in JOINT_NAMES]
         prev = list(start_joints)
-        for point in traj.points:
+        for index, point in enumerate(traj.points):
             now = [point.positions[i] for i in order]
             if jump and max(abs(a - b) for a, b in zip(now, prev)) > MAX_JOINT_STEP:
-                raise RuntimeError('straight line needs a joint flip (near a singularity)')
+                raise RuntimeError(flip_reason(start_joints, prev, now, index))
             prev = now
         return res.solution, prev, res.fraction
 
@@ -335,9 +354,10 @@ class Robot:
         position, quaternion = self.ahead(joints, distance)
         try:
             self.straight_path(joints, position, quaternion, jump=0.0)
-            return 'the line passes near a singularity: a joint would have to flip'
-        except RuntimeError:
-            pass
+            self.straight_path(joints, position, quaternion)        # reachable: only the flip fails
+        except RuntimeError as flip:
+            if 'flip' in str(flip):
+                return str(flip)
         try:
             _, _, fraction = self.straight_path(joints, position, quaternion, min_fraction=0.0,
                                                 jump=0.0, avoid_collisions=False)

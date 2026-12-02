@@ -12,6 +12,13 @@ home is the initial and the safe pose: every trip to a drawer starts and ends th
        -> BACK_TO_HOME (free) -> GO_DROPOFF (free) -> RELEASE
        -> RETURN_HOME (free) -> IDLE
 
+Gesture mode (key g): the drawer is chosen by the person, with the fingers.
+
+  IDLE -> GO_LOOK (free, to the taught look pose: camera facing the person)
+       -> IDENTIFY_DRAWER (waits for 1 or 2 fingers: drawer A or B)
+       -> the cycle above for that drawer (it starts at home)
+  nothing shown (timeout / cancelled) -> RETURN_HOME -> IDLE
+
 The distance to the first item of each drawer is taught. Each time the suction is
 turned on in a drawer, the next access to that SAME drawer (even after visiting
 others in between) goes `step` m further: the item behind the one already taken.
@@ -29,6 +36,7 @@ On any error, only known-safe paths are used:
     forward(label, distance)    straight line `distance` m along the cup axis, from where it is
     pump(on)
 `distances` is drawer -> taught m to its first item.
+`identify` (gesture mode) is any callable: identify(drawers) -> one of them or None.
 """
 import time
 
@@ -106,6 +114,35 @@ class DrawerStateMachine:
         self._set('RETURN_HOME')
         self._move('home')
         self._set('IDLE')
+
+    def available(self):
+        """Drawers that still have items."""
+        return [d for d in self.drawers if not self.is_empty(d)]
+
+    def run_by_gesture(self, identify):
+        """GO_LOOK -> IDENTIFY_DRAWER -> the cycle of the drawer the person chose.
+
+        identify(drawers) returns one of the drawers offered, or None (nothing shown).
+        Returns the drawer whose cycle succeeded, or None (refused, nothing chosen or failed).
+        """
+        offered = self.available()
+        if self.state != 'IDLE' or not offered:
+            return None
+        try:
+            self._set('GO_LOOK')
+            self._move('look')
+            self._set(f'IDENTIFY_DRAWER ({", ".join(offered)})')
+            drawer = identify(offered)
+        except Exception as err:  # noqa: BLE001 - look is away from the cabinet: recovery goes home
+            self._recover(err)
+            self._set('IDLE')
+            return None
+        self._set('IDLE')
+        if drawer not in offered:
+            self._set('IDENTIFY_DRAWER: no drawer chosen')
+            self.go_home()
+            return None
+        return drawer if self.run_cycle(drawer) else None
 
     def run_cycle(self, drawer):
         """Run the full cycle. Returns True on success, False if refused or failed."""

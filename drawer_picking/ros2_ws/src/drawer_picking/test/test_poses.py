@@ -7,7 +7,7 @@ def test_default_poses_are_complete_and_within_limits():
 
 def test_pose_names_follow_the_cycle():
     names = poses.pose_names()
-    assert names == ['home', 'drawer_A_approach', 'drawer_B_approach', 'dropoff']
+    assert names == ['home', 'look', 'drawer_A_approach', 'drawer_B_approach', 'dropoff']
 
 
 def test_real_mode_uses_only_taught_poses(tmp_path):
@@ -25,6 +25,15 @@ def test_sim_mode_file_overrides_defaults(tmp_path):
     loaded = poses.load('sim', path)
     assert loaded['drawer_A_approach'] == [0.1] * 6
     assert loaded['drawer_B_approach'] == poses.DEFAULT_POSES['drawer_B_approach']
+
+
+def test_look_is_only_required_for_the_gesture_mode():
+    p = dict(poses.DEFAULT_POSES)
+    del p['look']
+    ready = dict.fromkeys('AB', 0.08)
+    assert poses.problems(p, ready) == []
+    assert poses.problems(p, ready, gesture=True) == ['look: missing']
+    assert poses.problems(poses.DEFAULT_POSES, ready, gesture=True) == []
 
 
 def test_out_of_range_joint_is_reported():

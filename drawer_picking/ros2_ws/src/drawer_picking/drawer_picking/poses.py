@@ -7,8 +7,10 @@ Two modes:
 
 Joint order: joint1..joint6, radians.
 
-All taught by hand: home, drawer_N_approach, dropoff. home is the initial
-and the safe pose: every trip to a drawer starts and ends there. Each drawer has
+All taught by hand: home, look, drawer_N_approach, dropoff. home is the initial
+and the safe pose: every trip to a drawer starts and ends there. look is where
+the cobot camera faces the person, who shows 1 or 2 fingers to choose the
+drawer (only needed for the gesture mode, key g). Each drawer has
 ONE pose (drawer_N_approach): the cup in front of the item, pointing at it.
 Taught with it: drawer_N_distance, whole cm from the cup to the FIRST item.
 From there the state machine goes that far (+ STEP_CM per access, ITEMS accesses)
@@ -48,8 +50,10 @@ POSE_FILES = {
 # central bins of its upper row. Seen from the robot: A upper-left,
 # B upper-right. Computed with MoveIt IK.
 # home (initial and safe pose): cup 13 cm in front of the base, pointing at the cabinet.
+# look: home turned 90 deg to the left (in simulation the PC webcam is used anyway).
 DEFAULT_POSES = {
     'home': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
+    'look': [1.5566, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
     'drawer_A_approach': [0.9152, -1.7336, 1.8125, -1.4751, -2.4366, 2.0186],
     'drawer_B_approach': [-0.2007, -0.4694, -0.3141, -1.4724, 2.4829, -2.9624],
     'dropoff': [1.5625, -1.4849, -1.0785, -0.5782, 2.0861, -3.0],
@@ -58,7 +62,7 @@ DEFAULT_POSES = {
 
 def pose_names():
     """All poses, in cycle order."""
-    names = ['home']
+    names = ['home', 'look']
     for d in DRAWERS:
         names.append(f'drawer_{d}_approach')
     return names + ['dropoff']
@@ -117,10 +121,15 @@ def save(path, name, joints, cm=None):
         yaml.safe_dump(data, f, sort_keys=False)
 
 
-def problems(poses, distances):
-    """List what is missing or invalid (empty list = ready to run)."""
+def problems(poses, distances, gesture=False):
+    """List what is missing or invalid (empty list = ready to run).
+
+    look is only required for the gesture mode (gesture=True).
+    """
     found = [f'drawer_{d}_distance: missing or not {MIN_CM}-{MAX_CM} cm' for d in DRAWERS if d not in distances]
     for name in pose_names():
+        if name == 'look' and not gesture:
+            continue
         joints = poses.get(name)
         if joints is None:
             found.append(f'{name}: missing')

@@ -202,3 +202,58 @@ def test_failed_recovery_turns_pump_off():
     assert not sm.run_cycle('A')
     assert 'recovery failed' in states[-2] and sm.robot.log[-1] == 'pump_off'
     assert not sm.holding and sm.state == 'IDLE'
+
+
+# --- gesture mode -----------------------------------------------------------------
+
+def test_gesture_looks_then_runs_the_chosen_drawer():
+    sm, states = make()
+    offered = []
+    assert sm.run_by_gesture(lambda drawers: offered.append(drawers) or 'B') == 'B'
+    assert offered == [['A', 'B']]
+    assert sm.robot.log[:3] == ['look', 'home', 'drawer_B_approach'], 'from look through home to the drawer'
+    assert '>drawer_B_item 8cm' in sm.robot.log and sm.robot.log[-1] == 'home'
+    assert states[:2] == ['GO_LOOK', 'IDENTIFY_DRAWER (A, B)']
+    assert sm.state == 'IDLE' and sm.cycles_done == 1
+
+
+def test_gesture_nothing_shown_goes_home():
+    sm, _ = make()
+    assert sm.run_by_gesture(lambda drawers: None) is None
+    assert sm.robot.log == ['look', 'home']
+    assert sm.state == 'IDLE' and sm.cycles_done == 0
+
+
+def test_gesture_offers_only_drawers_with_items():
+    sm, _ = make()
+    for _ in range(3):
+        sm.run_cycle('A')
+    offered = []
+    sm.run_by_gesture(lambda drawers: offered.append(drawers) or 'B')
+    assert offered == [['B']]
+    for _ in range(2):
+        sm.run_cycle('B')
+    sm.robot.log.clear()
+    assert sm.run_by_gesture(lambda drawers: 'A') is None, 'all empty: refused'
+    assert sm.robot.log == [], 'refused before moving'
+
+
+def test_gesture_drawer_not_offered_is_refused():
+    sm, _ = make()
+    for _ in range(3):
+        sm.run_cycle('A')
+    sm.robot.log.clear()
+    assert sm.run_by_gesture(lambda drawers: 'A') is None
+    assert sm.robot.log == ['look', 'home']
+
+
+@pytest.mark.parametrize('where', ['look', 'camera'])
+def test_gesture_failure_goes_home(where):
+    def identify(drawers):
+        raise RuntimeError('camera not found')
+    sm, states = make(FakeRobot(fail_on='look' if where == 'look' else None))
+    assert sm.run_by_gesture((lambda d: 'A') if where == 'look' else identify) is None
+    assert any(s.startswith('ERROR') for s in states)
+    assert sm.robot.log[-1] == 'home' and 'pump_on' not in sm.robot.log
+    assert sm.state == 'IDLE'
+    assert sm.run_by_gesture(lambda d: 'A') == 'A', 'works again after recovering'

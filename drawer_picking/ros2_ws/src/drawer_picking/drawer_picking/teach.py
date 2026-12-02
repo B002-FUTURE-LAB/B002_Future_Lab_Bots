@@ -1,6 +1,6 @@
 """drawer_teach: configuration stage. Only saves poses; it never moves the arm.
 
-Order: home, drawer_A_approach, drawer_B_approach, dropoff. Put the arm in the pose
+Order: home, look, drawer_A_approach, drawer_B_approach, dropoff. Put the arm in the pose
 (simulation: gimbal in RViz + Plan & Execute; real robot: [r] and move it by
 hand) and press Enter.
 
@@ -11,10 +11,14 @@ the wizard asks the distance from the pump to the FIRST item (whole cm, 5-13) an
 saves both ONLY if the line of that distance + 5 cm is possible.
 The dropoff has no straight line: the arm goes there with a free move.
 
-Keys: Enter save | r release servos (real robot, HOLD THE ARM) | n skip | b back | q quit
+Keys: Enter save | r release servos (real robot, HOLD THE ARM) | k keep the saved pose
+      (n skip, if none is saved) | b back | q quit
+Nothing is lost by keeping or skipping: only Enter (and a pose that passes the
+check) overwrites a saved pose. A refused pose leaves the saved one as it was.
 
-Usage: ros2 run drawer_picking drawer_teach --mode sim|real [pose names or A/B ...]
-  e.g. "B" teaches only drawer B; "dropoff" only the dropoff point; "home".
+Usage: ros2 run drawer_picking drawer_teach --mode sim|real [--missing] [pose names or A/B ...]
+  e.g. "B" teaches only drawer B; "dropoff" only the dropoff point; "home"; "look".
+  --missing: only the poses not saved yet (a drawer without a valid distance counts as not saved).
 """
 import argparse
 import sys
@@ -31,6 +35,9 @@ HELP = {
     'home': 'Initial and safe pose, in front of the cabinet and well clear of it. Every trip '
             'to a drawer starts and ends here. Keep the wrist about as it will be at the drawers.',
     'dropoff': 'Cup where the item is released (reached with a free move, no straight line).',
+    'look': 'Cobot camera facing the person, at about the height of their hand, clear of the cabinet '
+            '(free move from home). In gesture mode (key g) the arm waits here for 1 finger '
+            '(drawer A) or 2 (drawer B). Check the view: ./scripts/GESTURE_TEST.sh real',
 }
 for d in poses.DRAWERS:
     HELP[f'drawer_{d}_approach'] = (
@@ -62,6 +69,22 @@ def selected_poses(tokens):
     return [n for n in valid if n in chosen]
 
 
+def is_saved(mode, name):
+    """True if the pose is saved (a drawer also needs its distance)."""
+    if name not in poses.load(mode):
+        return False
+    return not name.startswith('drawer_') or name.split('_')[1] in poses.load_distances(mode)
+
+
+def status(mode, name):
+    """'saved', 'saved, first item 8 cm' or 'not saved'."""
+    if not is_saved(mode, name):
+        return 'not saved'
+    if name.startswith('drawer_'):
+        return f'saved, first item {poses.load_distances(mode)[name.split("_")[1]] * 100:g} cm'
+    return 'saved'
+
+
 def same_as(joints, saved, name):
     """Name of another saved pose at the same joints (the arm did not move), or None."""
     for other, value in saved.items():
@@ -90,11 +113,15 @@ def teach(robot, mode, steps):
         try:
             while i < len(steps):
                 name = steps[i]
+                saved = is_saved(mode, name)
                 keys = ('[Enter] save  ' + ('[r] release servos  ' if mode == 'real' else '')
-                        + ('' if failed == name else '[n] skip  ') + '[b] back  [q] quit')
+                        + ('[k] keep the saved one  ' if saved else '' if failed == name else '[n] skip  ')
+                        + '[b] back  [q] quit')
                 print(f'\n--- {i + 1}/{len(steps)}: {name} ---')
                 if failed != name:
-                    print(f'  {HELP[name]}\n  saved: {fmt(poses.load(mode).get(name))}')
+                    print(f'  {HELP[name]}\n  {status(mode, name)}: {fmt(poses.load(mode).get(name))}')
+                elif saved:
+                    print(f'  (the saved {name} is unchanged; [k] keeps it)')
                 print(f'  {keys}')
                 busy = True
                 while True:
@@ -154,7 +181,10 @@ def teach(robot, mode, steps):
                         except RuntimeError as err:
                             print(f'  error: {err}')
                         continue
-                    elif key == 'n' and failed != name:
+                    elif (key == 'k' and saved) or (key == 'n' and failed != name):
+                        if saved:
+                            print(f'  kept the saved {name}')
+                        failed = None
                         i += 1
                     elif key == 'b':
                         failed = None
@@ -172,9 +202,18 @@ def teach(robot, mode, steps):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='real')
+    parser.add_argument('--missing', action='store_true', help='only the poses not saved yet')
     parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters (A, B) or "dropoff"')
     args, ros_args = parser.parse_known_args()
     steps = selected_poses(args.only)
+    print(f'\nSaved poses ({poses.POSE_FILES[args.mode]}):')
+    for name in poses.pose_names():
+        print(f'  {name:<20} {status(args.mode, name)}')
+    if args.missing:
+        steps = [n for n in steps if not is_saved(args.mode, n)]
+        if not steps:
+            print('\nNothing missing. To re-teach one pose: TEACH.sh <mode> <name or drawer letter>')
+            return
 
     rclpy.init(args=ros_args)
     node = rclpy.create_node('drawer_teach')

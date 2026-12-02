@@ -22,6 +22,7 @@ setup(
         'console_scripts': [
             'drawer_state_machine = drawer_picking.main:main',
             'drawer_teach = drawer_picking.teach:main',
+            'drawer_gesture_test = drawer_picking.gesture:main',
             'cabinet_marker = drawer_picking.cabinet:main',
         ],
     },

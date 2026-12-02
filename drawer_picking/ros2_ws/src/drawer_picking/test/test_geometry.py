@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip('rclpy')   # robot.py imports ROS messages; runs inside the container
 
-from drawer_picking.robot import check_straight, cup_axis, retime, rolled  # noqa: E402
+from drawer_picking.robot import check_straight, cup_axis, flip_reason, retime, rolled  # noqa: E402
 
 DOWN = (1.0, 0.0, 0.0, 0.0)                      # 180 deg about x: cup axis = -z
 
@@ -59,3 +59,20 @@ def test_roll_keeps_the_cup_axis_and_unit_norm():
         assert cup_axis(turned) == pytest.approx(cup_axis(q))
         assert sum(v * v for v in turned) == pytest.approx(1)
     assert rolled(q, 0.0) == pytest.approx(q)
+
+
+# The drawer A pose of the bug report: joint2 runs into its limit (-2.44) 1.5 cm in.
+START = [1.451, -2.339, 1.927, -1.055, -0.713, 1.412]
+BEFORE = [1.405, -2.43, 1.878, -0.876, -0.707, 1.352]
+AFTER = [1.39, -0.785, -1.857, 1.227, -0.705, 1.332]
+
+
+def test_flip_names_the_joint_at_its_limit():
+    why = flip_reason(START, BEFORE, AFTER, 4)
+    assert why.startswith('joint2 reaches its limit (-2.44 rad) after 1.5 cm')
+    assert 'joint3 jumps 3.7 rad' in why and '(now -2.34)' in why
+
+
+def test_flip_without_a_limit_is_a_singularity():
+    before = [0.0] * 6
+    assert 'singularity after 0 cm' in flip_reason(before, before, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0], 1)
