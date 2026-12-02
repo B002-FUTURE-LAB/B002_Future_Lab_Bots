@@ -54,7 +54,7 @@ OUT_STATES = {out for out, _ in INSIDE.values()}
 
 
 class DrawerStateMachine:
-    def __init__(self, robot, poses, distances, drawers=('A', 'B', 'C'), settle=1.0,
+    def __init__(self, robot, poses, distances, drawers=('A', 'B'), settle=1.0,
                  on_state=print, sleep=time.sleep, step=0.025, items=3):
         self.robot = robot
         self.distances = distances

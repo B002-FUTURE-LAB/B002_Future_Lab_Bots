@@ -1,7 +1,7 @@
 # drawer_picking
 
-The MyCobot 280 JN fetches an item from one of **three drawers** (`A`, `B`, `C`), releases it
-at a **dropoff point**, and returns home. Press `a`, `b` or `c` to choose the drawer,
+The MyCobot 280 JN fetches an item from one of **two drawers** (`A`, `B`), releases it
+at a **dropoff point**, and returns home. Press `a` or `b` to choose the drawer,
 up to three times each.
 
 To avoid hitting the cabinet (the planner does not know it), every trip to a
@@ -18,7 +18,7 @@ preselected; the drawers must be taught.
 | Step | Simulation | Real robot |
 | :--- | :--- | :--- |
 | 1. Bringup (terminal 1) | `./scripts/RUN_SIM.sh` | `./scripts/RUN_REAL.sh` |
-| 2. Teach poses (once) | drawers: `./scripts/TEACH.sh sim A B C` | `./scripts/TEACH.sh real` |
+| 2. Teach poses (once) | drawers: `./scripts/TEACH.sh sim A B` | `./scripts/TEACH.sh real` |
 | 3. Run (terminal 2) | `./scripts/RUN_STATE_MACHINE.sh sim` | `./scripts/RUN_STATE_MACHINE.sh real --speed 0.1` |
 
 - The first run builds the Docker image (several minutes). ARM64 hosts work too.
@@ -46,7 +46,7 @@ preselected; the drawers must be taught.
 ## Teach (configuration stage)
 
 `TEACH.sh` **only saves poses; it never moves the arm**. Order: `home`,
-`drawer_A_approach` .. `drawer_C_approach`, `dropoff`. For each one, put the
+`drawer_A_approach`, `drawer_B_approach`, `dropoff`. For each one, put the
 arm in the pose and press `Enter`:
 
 - Simulation: drag the gimbal in RViz, **Plan & Execute**, `Enter`.
@@ -109,7 +109,7 @@ drawer_picking/
     │   ├── state_machine.py  # the cycle (pure Python, unit tested)
     │   ├── poses.py          # pose names, example poses, load/save, checks
     │   ├── robot.py          # free moves (/move_action), straight lines (/compute_cartesian_path), bridge services
-    │   ├── main.py           # drawer_state_machine: keys a/b/c
+    │   ├── main.py           # drawer_state_machine: keys a/b
     │   ├── teach.py          # drawer_teach: configuration stage
     │   ├── prompt.py         # asks the pump -> first item distance (teach)
     │   ├── keyboard.py       # single-key input
@@ -128,12 +128,12 @@ From the `cobot` submodule it uses `mycobot_description` (URDF),
 ## Example cell (simulation)
 
 The KKS5 wall cabinet is shown 0.30 m in front of the robot. It is a visual
-reference only, not a planning obstacle. The three example drawers are
-central bins of its two upper rows. The example poses use different wrist
+reference only, not a planning obstacle. The two example drawers are
+central bins of its upper row. The example poses use different wrist
 configurations per drawer, so the wizard and the state machine warn about
 big joint swings between `home` and the drawers; teach the real cell with a
 similar wrist to avoid that. Seen from the robot: `A` upper-left,
-`B` upper-right, `C` lower-left.
+`B` upper-right.
 
 ## Tests
 

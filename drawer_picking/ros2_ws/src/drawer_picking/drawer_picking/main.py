@@ -1,6 +1,6 @@
-"""drawer_state_machine: press A, B or C to fetch an item from that drawer.
+"""drawer_state_machine: press A or B to fetch an item from that drawer.
 
-Keys: a/b/c drawer, h home, q quit. Goes the taught distance into the drawer, and
+Keys: a/b drawer, h home, q quit. Goes the taught distance into the drawer, and
 2.5 cm further at each new access to the same drawer, 3 accesses per drawer.
 
 Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.3] [--linear-speed 0.03]
@@ -17,7 +17,7 @@ from drawer_picking.keyboard import Keyboard
 from drawer_picking.robot import Robot
 from drawer_picking.state_machine import DrawerStateMachine
 
-MENU = '\n  Keys: [A] [B] [C] drawer   [h] home   [q] quit\n'
+MENU = '\n  Keys: [A] [B] drawer   [h] home   [q] quit\n'
 
 
 def main():

@@ -1,5 +1,5 @@
 #!/bin/bash
-# State machine: keys a/b/c fetch an item from that drawer, h home, q quit.
+# State machine: keys a/b fetch an item from that drawer, h home, q quit.
 # Needs RUN_SIM.sh / RUN_REAL.sh running. In real mode, only taught poses are used.
 #
 #   ./scripts/RUN_STATE_MACHINE.sh sim

@@ -1,6 +1,6 @@
 """drawer_teach: configuration stage. Only saves poses; it never moves the arm.
 
-Order: home, drawer_A..C_approach, dropoff. Put the arm in the pose
+Order: home, drawer_A_approach, drawer_B_approach, dropoff. Put the arm in the pose
 (simulation: gimbal in RViz + Plan & Execute; real robot: [r] and move it by
 hand) and press Enter.
 
@@ -13,7 +13,7 @@ The dropoff has no straight line: the arm goes there with a free move.
 
 Keys: Enter save | r release servos (real robot, HOLD THE ARM) | n skip | b back | q quit
 
-Usage: ros2 run drawer_picking drawer_teach --mode sim|real [pose names or A-C ...]
+Usage: ros2 run drawer_picking drawer_teach --mode sim|real [pose names or A/B ...]
   e.g. "B" teaches only drawer B; "dropoff" only the dropoff point; "home".
 """
 import argparse
@@ -58,7 +58,7 @@ def selected_poses(tokens):
     chosen = [f'drawer_{t.upper()}_approach' if t.upper() in poses.DRAWERS else t for t in tokens]
     unknown = set(chosen) - set(valid)
     if unknown:
-        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or A-C')
+        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or A/B')
     return [n for n in valid if n in chosen]
 
 
@@ -172,7 +172,7 @@ def teach(robot, mode, steps):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='real')
-    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters or "dropoff"')
+    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters (A, B) or "dropoff"')
     args, ros_args = parser.parse_known_args()
     steps = selected_poses(args.only)
 

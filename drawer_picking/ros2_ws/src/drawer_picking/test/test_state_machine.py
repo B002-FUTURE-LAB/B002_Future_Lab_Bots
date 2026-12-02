@@ -43,7 +43,7 @@ class FakeRobot:
 
 def make(robot=None, distances=None):
     states = []
-    sm = DrawerStateMachine(robot or FakeRobot(), DEFAULT_POSES, distances or dict.fromkeys('ABC', 0.08), settle=0,
+    sm = DrawerStateMachine(robot or FakeRobot(), DEFAULT_POSES, distances or dict.fromkeys('AB', 0.08), settle=0,
                             on_state=states.append, sleep=lambda s: None)
     return sm, states
 
@@ -66,7 +66,7 @@ def test_drawer_in_and_out_are_straight_lines():
     assert log[i - 2] == 'home' and log[i + 3] == 'home', 'goes through home both ways'
 
 
-@pytest.mark.parametrize('drawer', ['A', 'B', 'C'])
+@pytest.mark.parametrize('drawer', ['A', 'B'])
 def test_each_drawer_uses_its_own_poses(drawer):
     sm, _ = make()
     assert sm.run_cycle(drawer)
@@ -79,18 +79,18 @@ def forwards(sm):
 
 
 def test_each_drawer_uses_its_taught_distance():
-    sm, _ = make(distances={'A': 0.08, 'B': 0.12, 'C': 0.13})
-    for d in 'ABC':
+    sm, _ = make(distances={'A': 0.08, 'B': 0.12})
+    for d in 'AB':
         assert sm.run_cycle(d)
-    assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_B_item 12cm', '>drawer_C_item 13cm']
+    assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_B_item 12cm']
 
 
 def test_each_access_goes_further_even_with_others_in_between():
     sm, _ = make()
-    for d in 'ABAACB':
+    for d in 'ABAAB':
         assert sm.run_cycle(d)
     assert forwards(sm) == ['>drawer_A_item 8cm', '>drawer_B_item 8cm', '>drawer_A_item 10.5cm',
-                            '>drawer_A_item 13cm', '>drawer_C_item 8cm', '>drawer_B_item 10.5cm']
+                            '>drawer_A_item 13cm', '>drawer_B_item 10.5cm']
 
 
 @pytest.mark.parametrize('fail_on', ['>drawer_A_item 8cm', 'pump_on'])
@@ -135,25 +135,25 @@ def test_retaught_drawer_is_full_again():
 
 def test_repeated_cycles():
     sm, _ = make()
-    for d in 'ACACB':
+    for d in 'ABABB':
         assert sm.run_cycle(d)
     assert sm.cycles_done == 5 and sm.robot.log.count('pump_on') == 5
 
 
 def test_refuses_invalid_drawer_or_busy():
     sm, _ = make()
-    assert not sm.run_cycle('D')
+    assert not sm.run_cycle('C')
     sm.state = 'APPROACH (drawer A)'
     assert not sm.run_cycle('A')
     assert sm.robot.log == []
 
 
 def test_failure_entering_drawer_backs_out_straight_then_home():
-    sm, states = make(FakeRobot(fail_on='>drawer_C_item 8cm'))
-    assert not sm.run_cycle('C')
+    sm, states = make(FakeRobot(fail_on='>drawer_B_item 8cm'))
+    assert not sm.run_cycle('B')
     assert any(s.startswith('ERROR') for s in states)
     assert 'pump_on' not in sm.robot.log
-    assert sm.robot.log[-2:] == ['~drawer_C_approach', 'home']
+    assert sm.robot.log[-2:] == ['~drawer_B_approach', 'home']
     assert sm.back_out is None and not sm.near_cabinet and sm.state == 'IDLE'
 
 
@@ -167,8 +167,8 @@ def test_failure_leaving_drawer_with_item_backs_out_then_drops():
 
 def test_failure_on_suction_backs_out_of_drawer():
     sm, _ = make(FakeRobot(fail_on='pump_on'))
-    assert not sm.run_cycle('C')
-    assert sm.robot.log[-2:] == ['~drawer_C_approach', 'home']
+    assert not sm.run_cycle('B')
+    assert sm.robot.log[-2:] == ['~drawer_B_approach', 'home']
 
 
 def test_failure_near_cabinet_goes_home():
