@@ -6,9 +6,9 @@ hand) and press Enter.
 
 Each drawer has ONE pose: the cup in front of the item, pointing at it. The
 state machine does the rest: straight in along the cup axis, suction, straight
-back out to this pose, 3 times per drawer, 2.5 cm further each time. After Enter
+back out to this pose, 2 times per drawer, 2.5 cm further each time. After Enter
 the wizard asks the distance from the pump to the FIRST item (whole cm, 5-13) and
-saves both ONLY if the line of that distance + 5 cm is possible.
+saves both ONLY if the line of that distance + 2.5 cm is possible.
 The dropoff has no straight line: the arm goes there with a free move.
 
 Keys: Enter save | r release servos (real robot, HOLD THE ARM) | k keep the saved pose

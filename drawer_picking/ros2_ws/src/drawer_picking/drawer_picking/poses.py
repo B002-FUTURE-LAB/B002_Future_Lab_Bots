@@ -38,7 +38,7 @@ DRAWERS = ('A', 'B')
 
 MIN_CM, MAX_CM = 5, 13   # taught distance from the cup to the first item, whole cm
 STEP_CM = 2.5            # the next item of a drawer is this much further
-ITEMS = 3                # accesses per drawer: taught distance, + STEP_CM, + 2 * STEP_CM
+ITEMS = 2                # accesses per drawer: taught distance, then + STEP_CM
 EXTRA_CM = STEP_CM * (ITEMS - 1)   # TEACH only saves a drawer if distance + this is possible
 
 POSE_FILES = {

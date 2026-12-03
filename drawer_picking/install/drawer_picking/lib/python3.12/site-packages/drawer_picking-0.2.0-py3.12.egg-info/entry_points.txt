@@ -1,0 +1,4 @@
+[console_scripts]
+cabinet_marker = drawer_picking.cabinet:main
+drawer_state_machine = drawer_picking.main:main
+drawer_teach = drawer_picking.teach:main

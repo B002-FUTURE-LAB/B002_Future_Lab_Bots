@@ -1,13 +1,13 @@
 """drawer_state_machine: press A or B to fetch an item from that drawer.
 
 Keys: a/b drawer, g gesture, h home, q quit. Goes the taught distance into the drawer, and
-2.5 cm further at each new access to the same drawer, 3 accesses per drawer.
+2.5 cm further at each new access to the same drawer, 2 accesses per drawer.
 
 g (gesture): the arm goes to the taught look pose, the camera watches the person,
 who shows 1 finger (drawer A) or 2 (drawer B); then the normal cycle runs.
 Camera: --camera auto (PC webcam, simulation) or the Nano MJPEG stream URL (real robot).
 
-Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.3] [--linear-speed 0.03]
+Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.4] [--linear-speed 0.04]
        [--camera auto|N|URL] [--gesture-hold 1.5] [--gesture-timeout 30] [--no-window]
 """
 import argparse
@@ -29,8 +29,8 @@ MENU = '\n  Keys: [A] [B] drawer   [g] gesture (1 finger = A, 2 = B)   [h] home 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='sim')
-    parser.add_argument('--speed', type=float, default=0.3, help='free moves: velocity scaling 0-1')
-    parser.add_argument('--linear-speed', type=float, default=0.03,
+    parser.add_argument('--speed', type=float, default=0.4, help='free moves: velocity scaling 0-1')
+    parser.add_argument('--linear-speed', type=float, default=0.04,
                         help='straight-line moves (in/out of the drawer): cup speed, m/s')
     parser.add_argument('--settle', type=float, default=1.0, help='seconds to wait after the pump')
     parser.add_argument('--camera', default='auto',

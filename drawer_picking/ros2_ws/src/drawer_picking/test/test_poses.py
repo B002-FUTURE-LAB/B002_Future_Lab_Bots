@@ -69,4 +69,4 @@ def test_example_drawers_must_be_taught():
 
 
 def test_teach_checks_up_to_the_last_item():
-    assert poses.EXTRA_CM == 5
+    assert poses.EXTRA_CM == 2.5

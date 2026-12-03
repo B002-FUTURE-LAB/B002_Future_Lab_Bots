@@ -47,6 +47,8 @@ ROLLS = (0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0)
 MAX_JOINT_STEP = 0.2            # rad between path points; more = IK flip, refuse
 STEP_M = 0.005                  # straight-line paths: one IK point every 5 mm
 NEAR_LIMIT = 0.05               # rad: a joint this close to its limit is "at the limit"
+SAME_POSE_TOL = 0.1             # rad; a linear() target this close to where the last forward line
+                                # started is taken to mean "back out along that same line"
 
 
 def wait(future, timeout):
@@ -150,6 +152,7 @@ class Robot:
         self.speed = speed                  # MoveIt velocity/acceleration scaling, 0-1
         self.linear_speed = linear_speed    # cup speed in straight-line moves, m/s
         self.joints = None                  # latest /joint_states, in JOINT_NAMES order
+        self.line_start = None              # actual joints where the last forward line started
         self.move_client = ActionClient(node, MoveGroup, '/move_action')
         self.exec_client = ActionClient(node, ExecuteTrajectory, '/execute_trajectory')
         self.cartesian = node.create_client(GetCartesianPath, '/compute_cartesian_path')
@@ -193,6 +196,7 @@ class Robot:
     def move(self, name, joints, timeout=60.0):
         """Free joint-space move (planner chooses the path). Raises RuntimeError on failure."""
         self.node.get_logger().info(f'-> {name}')
+        self.line_start = None              # a free move leaves the line
         goal = MoveGroup.Goal()
         req = goal.request
         req.group_name = GROUP
@@ -291,6 +295,13 @@ class Robot:
         before moving). Speed: self.linear_speed m/s. Raises RuntimeError.
         """
         start = list(self.joints)
+        # Backing out of a drawer: go to where the forward line ACTUALLY started, not to
+        # the taught joints. The arm only reaches the taught pose within wait_arrival's
+        # tolerance (0.05 rad/joint), so the forward line starts a few mm off it; a line
+        # from inside the drawer to the taught pose is then not along the cup axis.
+        if self.line_start is not None and max(
+                abs(a - float(b)) for a, b in zip(self.line_start, joints)) <= SAME_POSE_TOL:
+            joints = self.line_start
         position, quaternion = goal_pose = self.fk(joints)
         dist = check_straight(self.fk(start), goal_pose)
         if dist < 0.001:
@@ -298,6 +309,7 @@ class Robot:
         self.node.get_logger().info(f'-> {name} (straight line, {dist * 100:.1f} cm)')
         solution, end, _ = self.straight_path(start, position, quaternion)
         self._run_line(name, solution, end, dist, timeout)
+        self.line_start = None
 
     def ahead(self, joints, distance):
         """Cup pose `distance` m forward along the cup axis from a joint pose."""
@@ -316,6 +328,7 @@ class Robot:
             solution, end = self.forward_path(start, distance)
         except RuntimeError as err:
             raise RuntimeError(f'cannot go {distance * 100:g} cm forward: {self.why_not(start, distance, err)}') from None
+        self.line_start = start             # set before moving: recovery backs out to it too
         self._run_line(name, solution, end, distance, timeout)
 
     def forward_path(self, start, distance):
