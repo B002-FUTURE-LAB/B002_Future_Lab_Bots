@@ -28,6 +28,23 @@ preselected; the drawers must be taught.
 - In real mode only taught poses are used. If one is missing, the state
   machine refuses to start and lists it.
 
+## Dashboard (Control Center)
+
+`RUN_STATE_MACHINE.sh` also serves a small API on port **8765** (`--http-port`, `0` = off):
+`GET /status`, `POST /command {"cmd": "A"}` (a drawer letter, `g` gesture, `h` home). It queues the
+same keys as the terminal and refuses commands while a cycle runs. The Control Center page
+(`future_lab_control_center`, branch `feat/cobot-drawer-dashboard`, http://<host>:3000) shows one button per
+container, Home, Gesture, the items left, the state and an optional camera view. The terminal keys keep working.
+
+1. `./scripts/RUN_REAL.sh` (terminal 1)
+2. `./scripts/RUN_STATE_MACHINE.sh real --speed 0.1` (terminal 2; press Enter to confirm the first move home)
+3. `cd ../future_lab_control_center && docker compose up -d frontend backend`, open http://<host>:3000
+
+**Adding a drawer** (e.g. C): teach it, then set the drawer list everywhere with one variable.
+Either edit the default in `scripts/common.sh` (`DRAWERS=ABC`) or run each script with it:
+`DRAWERS=ABC ./scripts/TEACH.sh real C`, then `DRAWERS=ABC ./scripts/RUN_STATE_MACHINE.sh real`.
+The keys, the gesture menu (3 fingers = C) and the dashboard pick it up; no code change.
+
 ## First time on the lab host
 
 1. Get the code (the branch must be pushed first, `cobot` included):

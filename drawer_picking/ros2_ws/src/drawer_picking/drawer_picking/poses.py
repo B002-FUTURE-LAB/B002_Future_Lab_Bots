@@ -34,7 +34,8 @@ JOINT_LIMITS = [
     (-2.6179, 2.6179), (-2.7052, 2.7925), (-3.14159, 3.14159),
 ]
 
-DRAWERS = ('A', 'B')
+# One letter per drawer. Set DRAWERS=ABC (scripts/common.sh) once drawer C is taught.
+DRAWERS = tuple(os.environ.get('DRAWERS', 'AB').strip().upper())
 
 MIN_CM, MAX_CM = 5, 13   # taught distance from the cup to the first item, whole cm
 STEP_CM = 2.5            # the next item of a drawer is this much further
