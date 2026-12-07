@@ -29,6 +29,7 @@ drawer_B_approach:
 - -0.6353
 - 0.9993
 drawer_B_distance: 5
+drawer_C_distance: 5
 dropoff:
 - 1.8269
 - -0.4189

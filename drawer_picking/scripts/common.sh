@@ -8,8 +8,8 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTAINER=drawer_picking_ros2
-# Drawers of the cell, one letter each (A, B, ...). After teaching drawer C: DRAWERS=ABC.
-export DRAWERS="${DRAWERS:-AB}"
+# Drawers of the cell, one letter each. Run with DRAWERS=AB to use only A and B.
+export DRAWERS="${DRAWERS:-ABC}"
 
 set_mode() {
   MODE="$1"

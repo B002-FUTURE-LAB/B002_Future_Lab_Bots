@@ -9,7 +9,7 @@ Joint order: joint1..joint6, radians.
 
 All taught by hand: home, look, drawer_N_approach, dropoff. home is the initial
 and the safe pose: every trip to a drawer starts and ends there. look is where
-the cobot camera faces the person, who shows 1 or 2 fingers to choose the
+the cobot camera faces the person, who shows 1, 2 or 3 fingers to choose the
 drawer (only needed for the gesture mode, key g). Each drawer has
 ONE pose (drawer_N_approach): the cup in front of the item, pointing at it.
 Taught with it: drawer_N_distance, cm (one decimal allowed) from the cup to the FIRST item.
@@ -34,12 +34,12 @@ JOINT_LIMITS = [
     (-2.6179, 2.6179), (-2.7052, 2.7925), (-3.14159, 3.14159),
 ]
 
-# One letter per drawer. Set DRAWERS=ABC (scripts/common.sh) once drawer C is taught.
-DRAWERS = tuple(os.environ.get('DRAWERS', 'AB').strip().upper())
+# One letter per drawer; override with DRAWERS (scripts/common.sh), e.g. DRAWERS=AB.
+DRAWERS = tuple(os.environ.get('DRAWERS', 'ABC').strip().upper())
 
 MIN_CM, MAX_CM = 5, 13   # taught distance from the cup to the first item, whole cm
 STEP_CM = 2.5            # the next item of a drawer is this much further
-ITEMS = 2                # accesses per drawer: taught distance, then + STEP_CM
+ITEMS = 3                # accesses per drawer: taught distance, + STEP_CM, + 2 * STEP_CM
 EXTRA_CM = STEP_CM * (ITEMS - 1)   # TEACH only saves a drawer if distance + this is possible
 
 POSE_FILES = {
@@ -47,9 +47,9 @@ POSE_FILES = {
     'real': '/root/drawer_config/drawer_poses_real.yaml',
 }
 
-# Example cell (simulation): cabinet of drawer_cell.launch.py, 2 of the
-# central bins of its upper row. Seen from the robot: A upper-left,
-# B upper-right. Computed with MoveIt IK.
+# Example cell (simulation): cabinet of drawer_cell.launch.py, 3 of the
+# central bins of its two upper rows. Seen from the robot: A upper-left,
+# B upper-right, C lower-left. Computed with MoveIt IK.
 # home (initial and safe pose): cup 13 cm in front of the base, pointing at the cabinet.
 # look: home turned 90 deg to the left (in simulation the PC webcam is used anyway).
 DEFAULT_POSES = {
@@ -57,6 +57,7 @@ DEFAULT_POSES = {
     'look': [1.5566, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
     'drawer_A_approach': [0.9152, -1.7336, 1.8125, -1.4751, -2.4366, 2.0186],
     'drawer_B_approach': [-0.2007, -0.4694, -0.3141, -1.4724, 2.4829, -2.9624],
+    'drawer_C_approach': [0.2857, -2.2678, 1.8266, -1.12, 1.1229, -2.5429],
     'dropoff': [1.5625, -1.4849, -1.0785, -0.5782, 2.0861, -3.0],
 }
 

@@ -1,10 +1,10 @@
 """drawer_state_machine: press A or B to fetch an item from that drawer.
 
 Keys: a/b drawer, g gesture, h home, q quit. Goes the taught distance into the drawer, and
-2.5 cm further at each new access to the same drawer, 2 accesses per drawer.
+2.5 cm further at each new access to the same drawer, 3 accesses per drawer.
 
 g (gesture): the arm goes to the taught look pose, the camera watches the person,
-who shows 1 finger (drawer A) or 2 (drawer B); then the normal cycle runs.
+who shows 1, 2 or 3 fingers (drawer A, B or C); then the normal cycle runs.
 Camera: --camera auto (PC webcam, simulation) or the Nano MJPEG stream URL (real robot).
 
 Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.3] [--linear-speed 0.05]
@@ -78,7 +78,7 @@ def main():
     status = web.Status(args.mode, sm, poses.DRAWERS, poses.ITEMS)
     stop = threading.Event()
     reader = GestureReader(args.camera, args.gesture_hold, window=not args.no_window, log=log.info)
-    by_fingers = {i + 1: d for i, d in enumerate(poses.DRAWERS)}       # 1 -> A, 2 -> B
+    by_fingers = {i + 1: d for i, d in enumerate(poses.DRAWERS)}       # 1 -> A, 2 -> B, 3 -> C
 
     def identify(drawers):
         """IDENTIFY_DRAWER: number of fingers -> drawer (only drawers that still have items)."""

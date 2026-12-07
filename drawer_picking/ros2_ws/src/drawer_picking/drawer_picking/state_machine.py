@@ -15,7 +15,7 @@ home is the initial and the safe pose: every trip to a drawer starts and ends th
 Gesture mode (key g): the drawer is chosen by the person, with the fingers.
 
   IDLE -> GO_LOOK (free, to the taught look pose: camera facing the person)
-       -> IDENTIFY_DRAWER (waits for 1 or 2 fingers: drawer A or B)
+       -> IDENTIFY_DRAWER (waits for 1, 2 or 3 fingers: drawer A, B or C)
        -> the cycle above for that drawer (it starts at home)
   nothing shown (timeout / cancelled) -> RETURN_HOME -> IDLE
 

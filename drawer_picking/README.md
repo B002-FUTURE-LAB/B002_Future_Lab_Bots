@@ -1,9 +1,9 @@
 # drawer_picking
 
-The MyCobot 280 JN fetches an item from one of **two drawers** (`A`, `B`), releases it
-at a **dropoff point**, and returns home. Press `a` or `b` to choose the drawer,
+The MyCobot 280 JN fetches an item from one of **three drawers** (`A`, `B`, `C`), releases it
+at a **dropoff point**, and returns home. Press `a`, `b` or `c` to choose the drawer,
 up to three times each, or press `g` (**gesture**): the arm turns its camera to the
-person, who shows **1 finger (drawer A) or 2 (drawer B)**.
+person, who shows **1, 2 or 3 fingers (drawer A, B or C)**.
 
 To avoid hitting the cabinet (the planner does not know it), every trip to a
 drawer starts and ends at **home** (the initial and safe pose), and the arm goes **in and out of
@@ -40,10 +40,10 @@ container, Home, Gesture, the items left, the state and an optional camera view.
 2. `./scripts/RUN_STATE_MACHINE.sh real --speed 0.1` (terminal 2; press Enter to confirm the first move home)
 3. `cd ../future_lab_control_center && docker compose up -d frontend backend`, open http://<host>:3000
 
-**Adding a drawer** (e.g. C): teach it, then set the drawer list everywhere with one variable.
-Either edit the default in `scripts/common.sh` (`DRAWERS=ABC`) or run each script with it:
-`DRAWERS=ABC ./scripts/TEACH.sh real C`, then `DRAWERS=ABC ./scripts/RUN_STATE_MACHINE.sh real`.
-The keys, the gesture menu (3 fingers = C) and the dashboard pick it up; no code change.
+**Drawer list**: one variable, `DRAWERS` (default `ABC`, in `scripts/common.sh`). Every drawer in it
+must be taught (`./scripts/TEACH.sh real C`), or the state machine refuses to start and lists what is missing.
+To run with fewer, e.g. only A and B: `DRAWERS=AB ./scripts/RUN_STATE_MACHINE.sh real`.
+The keys, the gesture menu (3 fingers = C) and the dashboard follow it; no code change.
 
 ## First time on the lab host
 

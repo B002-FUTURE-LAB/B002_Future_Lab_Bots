@@ -37,7 +37,7 @@ HELP = {
     'dropoff': 'Cup where the item is released (reached with a free move, no straight line).',
     'look': 'Cobot camera facing the person, at about the height of their hand, clear of the cabinet '
             '(free move from home). In gesture mode (key g) the arm waits here for 1 finger '
-            '(drawer A) or 2 (drawer B). Check the view: ./scripts/GESTURE_TEST.sh real',
+            '(drawer A), 2 (B) or 3 (C). Check the view: ./scripts/GESTURE_TEST.sh real',
 }
 for d in poses.DRAWERS:
     HELP[f'drawer_{d}_approach'] = (

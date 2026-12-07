@@ -22,7 +22,7 @@ import time
 WRIST = 0
 FINGERS = ((8, 6), (12, 10), (16, 14), (20, 18))     # (tip, pip): index, middle, ring, pinky
 THUMB_TIP, THUMB_IP, INDEX_MCP, MIDDLE_MCP, PINKY_MCP = 4, 3, 5, 9, 17
-WINDOW = 'drawer_picking: show 1 or 2 fingers'
+WINDOW = 'drawer_picking: show 1, 2 or 3 fingers'
 
 
 def _dist(a, b):
