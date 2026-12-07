@@ -1,0 +1,52 @@
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- Configuring done (2.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description
+-- Install configuration: ""
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint6.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint6.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/pump_box.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/mycobot_280_jn.urdf.xacro
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint7.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/pump_head.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint5.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint3.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint2.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint3.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint5.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint2.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/camera_flange.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint1_jet.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint4.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint4.dae
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint7.png
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/package_run_dependencies/mycobot_description
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/parent_prefix_path/mycobot_description
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/ament_prefix_path.sh
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/ament_prefix_path.dsv
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/path.sh
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/path.dsv
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.bash
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.sh
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.zsh
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.dsv
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/package.dsv
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/packages/mycobot_description
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/cmake/mycobot_descriptionConfig.cmake
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/cmake/mycobot_descriptionConfig-version.cmake
+-- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/package.xml

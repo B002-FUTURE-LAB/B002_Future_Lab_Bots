@@ -1,0 +1,10 @@
+[0.000000] (-) TimerEvent: {}
+[0.000171] (-) JobUnselected: {'identifier': 'cobot_tb4_overlay'}
+[0.000281] (-) JobUnselected: {'identifier': 'mycobot_280_jn_moveit_config'}
+[0.000318] (-) JobUnselected: {'identifier': 'mycobot_description'}
+[0.000430] (-) JobUnselected: {'identifier': 'mycobot_hw_interface'}
+[0.000448] (-) JobUnselected: {'identifier': 'mycobot_vision_teleop'}
+[0.000466] (drawer_picking) JobQueued: {'identifier': 'drawer_picking', 'dependencies': OrderedDict({'mycobot_280_jn_moveit_config': '/home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config', 'mycobot_hw_interface': '/home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface'})}
+[0.001125] (drawer_picking) JobStarted: {'identifier': 'drawer_picking'}
+[0.019899] (drawer_picking) JobEnded: {'identifier': 'drawer_picking', 'rc': 1}
+[0.020729] (-) EventReactorShutdown: {}

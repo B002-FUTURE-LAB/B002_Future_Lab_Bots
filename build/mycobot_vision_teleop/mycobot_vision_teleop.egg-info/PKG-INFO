@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: mycobot-vision-teleop
+Version: 0.0.1
+Summary: Vision-based teleoperation for MyCobot 280 JN using MediaPipe
+Maintainer: mhc
+Maintainer-email: mhc@example.com
+License: Apache-2.0

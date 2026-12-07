@@ -7,8 +7,10 @@ Two modes:
 
 Joint order: joint1..joint6, radians.
 
-All taught by hand: home, look, drawer_N_approach, dropoff. home is the initial
-and the safe pose: every trip to a drawer starts and ends there. look is where
+All taught by hand: home, look, drawer_N_safe, drawer_N_approach, dropoff. home is
+the initial and the safe pose: every trip to a drawer starts and ends there, through
+drawer_N_safe both ways (a waypoint clear of the cabinet, so the free move to the
+drawer does not hit it). look is where
 the cobot camera faces the person, who shows 1, 2 or 3 fingers to choose the
 drawer (only needed for the gesture mode, key g). Each drawer has
 ONE pose (drawer_N_approach): the cup in front of the item, pointing at it.
@@ -55,6 +57,10 @@ POSE_FILES = {
 DEFAULT_POSES = {
     'home': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
     'look': [1.5566, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
+    # Safe poses of the example cell: home itself (the example cabinet is clear of it).
+    'drawer_A_safe': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
+    'drawer_B_safe': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
+    'drawer_C_safe': [-0.0142, -2.1008, 1.521, 1.3831, 1.0571, 0.0205],
     'drawer_A_approach': [0.9152, -1.7336, 1.8125, -1.4751, -2.4366, 2.0186],
     'drawer_B_approach': [-0.2007, -0.4694, -0.3141, -1.4724, 2.4829, -2.9624],
     'drawer_C_approach': [0.2857, -2.2678, 1.8266, -1.12, 1.1229, -2.5429],
@@ -66,7 +72,7 @@ def pose_names():
     """All poses, in cycle order."""
     names = ['home', 'look']
     for d in DRAWERS:
-        names.append(f'drawer_{d}_approach')
+        names += [f'drawer_{d}_safe', f'drawer_{d}_approach']
     return names + ['dropoff']
 
 
@@ -115,7 +121,7 @@ def save(path, name, joints, cm=None):
     if os.path.exists(path):
         shutil.copyfile(path, path + '.bak')
     data[name] = [round(float(v), 4) for v in joints]
-    if name.startswith('drawer_'):
+    if name.endswith('_approach'):
         key = name.replace('_approach', '_distance')
         data.pop(key, None)
         if cm is not None:
@@ -150,14 +156,15 @@ BIG_SWING = 1.5   # rad; a free move near the cabinet turning a joint more than 
 
 
 def warnings(poses):
-    """Free moves near the cabinet (home <-> drawer approach) with a big joint swing."""
+    """Free moves near the cabinet (home <-> safe <-> drawer approach) with a big joint swing."""
     found = []
-    home = poses.get('home')
     for d in DRAWERS:
-        approach = poses.get(f'drawer_{d}_approach')
-        if home and approach:
-            swing = max(abs(a - b) for a, b in zip(home, approach))
-            if swing > BIG_SWING:
-                found.append(f'home -> drawer_{d}_approach turns a joint {swing:.1f} rad: the arm '
-                             'may sweep near the cabinet. Teach home and drawer poses with a similar wrist.')
+        legs = (('home', f'drawer_{d}_safe'), (f'drawer_{d}_safe', f'drawer_{d}_approach'))
+        for a_name, b_name in legs:
+            a, b = poses.get(a_name), poses.get(b_name)
+            if a and b:
+                swing = max(abs(x - y) for x, y in zip(a, b))
+                if swing > BIG_SWING:
+                    found.append(f'{a_name} -> {b_name} turns a joint {swing:.1f} rad: the arm may sweep '
+                                 'near the cabinet. Teach these poses with a similar wrist.')
     return found

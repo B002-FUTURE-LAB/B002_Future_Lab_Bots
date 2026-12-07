@@ -1,10 +1,14 @@
 """drawer_teach: configuration stage. Only saves poses; it never moves the arm.
 
-Order: home, look, drawer_A_approach, drawer_B_approach, dropoff. Put the arm in the pose
+Order: home, look, then for each drawer its safe pose and its approach pose, dropoff.
+Put the arm in the pose
 (simulation: gimbal in RViz + Plan & Execute; real robot: [r] and move it by
 hand) and press Enter.
 
-Each drawer has ONE pose: the cup in front of the item, pointing at it. The
+Each drawer has a safe pose: a waypoint clear of the cabinet, between home and the
+drawer, from which a free move reaches the drawer without touching the cabinet
+(the arm goes home -> safe -> drawer and back the same way).
+And the approach pose: the cup in front of the item, pointing at it. The
 state machine does the rest: straight in along the cup axis, suction, straight
 back out to this pose, 2 times per drawer, 2.5 cm further each time. After Enter
 the wizard asks the distance from the pump to the FIRST item (cm, 5-13, e.g. 8.5) and
@@ -16,8 +20,9 @@ Keys: Enter save | r release servos (real robot, HOLD THE ARM) | k keep the save
 Nothing is lost by keeping or skipping: only Enter (and a pose that passes the
 check) overwrites a saved pose. A refused pose leaves the saved one as it was.
 
-Usage: ros2 run drawer_picking drawer_teach --mode sim|real [--missing] [pose names or A/B ...]
-  e.g. "B" teaches only drawer B; "dropoff" only the dropoff point; "home"; "look".
+Usage: ros2 run drawer_picking drawer_teach --mode sim|real [--missing] [pose names or A/B/C ...]
+  e.g. "B" teaches drawer B (its safe and approach poses); "drawer_B_safe" only its safe
+  pose; "dropoff" only the dropoff point; "home"; "look".
   --missing: only the poses not saved yet (a drawer without a valid distance counts as not saved).
 """
 import argparse
@@ -40,6 +45,10 @@ HELP = {
             '(drawer A), 2 (B) or 3 (C). Check the view: ./scripts/GESTURE_TEST.sh real',
 }
 for d in poses.DRAWERS:
+    HELP[f'drawer_{d}_safe'] = (
+        f'Safe waypoint for drawer {d}: clear of the cabinet, in front of drawer {d} and a bit back from '
+        'it, wrist already about as at the drawer. The arm goes home -> here -> the drawer and back the '
+        'same way, so the free move from here to the drawer must not pass near the cabinet.')
     HELP[f'drawer_{d}_approach'] = (
         f'Cup in front of the item in drawer {d}, cup axis pointing at it '
         '(the way the arm must go in). Enter asks the distance to the first item and saves only if '
@@ -62,10 +71,13 @@ def selected_poses(tokens):
     valid = poses.pose_names()
     if not tokens:
         return valid
-    chosen = [f'drawer_{t.upper()}_approach' if t.upper() in poses.DRAWERS else t for t in tokens]
+    chosen = []
+    for t in tokens:
+        chosen += ([f'drawer_{t.upper()}_safe', f'drawer_{t.upper()}_approach']
+                   if t.upper() in poses.DRAWERS else [t])
     unknown = set(chosen) - set(valid)
     if unknown:
-        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or A/B')
+        sys.exit(f'Unknown pose(s): {sorted(unknown)}. Valid: {valid} or A/B/C')
     return [n for n in valid if n in chosen]
 
 
@@ -73,14 +85,14 @@ def is_saved(mode, name):
     """True if the pose is saved (a drawer also needs its distance)."""
     if name not in poses.load(mode):
         return False
-    return not name.startswith('drawer_') or name.split('_')[1] in poses.load_distances(mode)
+    return not name.endswith('_approach') or name.split('_')[1] in poses.load_distances(mode)
 
 
 def status(mode, name):
     """'saved', 'saved, first item 8 cm' or 'not saved'."""
     if not is_saved(mode, name):
         return 'not saved'
-    if name.startswith('drawer_'):
+    if name.endswith('_approach'):
         return f'saved, first item {poses.load_distances(mode)[name.split("_")[1]] * 100:g} cm'
     return 'saved'
 
@@ -149,7 +161,7 @@ def teach(robot, mode, steps):
                         except RuntimeError as err:
                             print(f'  warning: {err}')
                         cm = None
-                        if name.startswith('drawer_'):       # servos locked: the arm holds still to measure
+                        if name.endswith('_approach'):       # servos locked: the arm holds still to measure
                             kb.flush()
                             cm = ask_distance(lambda: next_key(kb), name.split('_')[1])
                             if cm is None:
@@ -203,7 +215,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='real')
     parser.add_argument('--missing', action='store_true', help='only the poses not saved yet')
-    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters (A, B) or "dropoff"')
+    parser.add_argument('only', nargs='*', help='poses to teach: names, drawer letters (A, B, C) or "dropoff"')
     args, ros_args = parser.parse_known_args()
     steps = selected_poses(args.only)
     print(f'\nSaved poses ({poses.POSE_FILES[args.mode]}):')

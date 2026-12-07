@@ -8,7 +8,8 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTAINER=drawer_picking_ros2
-# Drawers of the cell, one letter each. Run with DRAWERS=AB to use only A and B.
+# Drawers of the cell, one letter each (A, B, C). Gesture: 1 finger = A, 2 = B, 3 = C.
+# Only two drawers: DRAWERS=AB ./scripts/RUN_STATE_MACHINE.sh real
 export DRAWERS="${DRAWERS:-ABC}"
 
 set_mode() {

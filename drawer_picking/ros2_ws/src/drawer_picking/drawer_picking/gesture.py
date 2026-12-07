@@ -1,4 +1,4 @@
-"""Hand gesture: how many fingers the person shows (MediaPipe Hands). 1 = drawer A, 2 = drawer B.
+"""Hand gesture: how many fingers the person shows (MediaPipe Hands). 1 = drawer A, 2 = drawer B, 3 = drawer C.
 
 Camera (--camera):
   auto      first /dev/video* that gives a frame (simulation: the PC webcam)

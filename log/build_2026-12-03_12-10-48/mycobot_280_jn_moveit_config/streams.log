@@ -1,0 +1,48 @@
+[0.090s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_280_jn_moveit_config -DCMAKE_INSTALL_PREFIX=/home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config
+[2.083s] -- The C compiler identification is GNU 13.3.0
+[2.084s] -- The CXX compiler identification is GNU 13.3.0
+[2.084s] -- Detecting C compiler ABI info
+[2.084s] -- Detecting C compiler ABI info - done
+[2.084s] -- Check for working C compiler: /usr/bin/cc - skipped
+[2.084s] -- Detecting C compile features
+[2.085s] -- Detecting C compile features - done
+[2.085s] -- Detecting CXX compiler ABI info
+[2.085s] -- Detecting CXX compiler ABI info - done
+[2.086s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[2.087s] -- Detecting CXX compile features
+[2.087s] -- Detecting CXX compile features - done
+[2.087s] -- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+[2.087s] -- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+[2.693s] -- Configuring done (2.5s)
+[2.705s] -- Generating done (0.0s)
+[2.710s] -- Build files have been written to: /home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config
+[2.733s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_280_jn_moveit_config -DCMAKE_INSTALL_PREFIX=/home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config
+[2.734s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config -- -j4 -l4
+[2.812s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config -- -j4 -l4
+[2.843s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config
+[2.878s] -- Install configuration: ""
+[2.878s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config
+[2.879s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/moveit.rviz
+[2.880s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/joint_limits.yaml
+[2.882s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/mycobot_280_jn.srdf
+[2.883s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/pose_tuner.rviz
+[2.883s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/kinematics.yaml
+[2.884s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/config/moveit_controllers.yaml
+[2.886s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/galactic_demo.launch.py
+[2.887s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/pose_tuner.launch.py
+[2.889s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/ament_index/resource_index/package_run_dependencies/mycobot_280_jn_moveit_config
+[2.889s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/ament_index/resource_index/parent_prefix_path/mycobot_280_jn_moveit_config
+[2.889s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/environment/ament_prefix_path.sh
+[2.891s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/environment/ament_prefix_path.dsv
+[2.895s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/environment/path.sh
+[2.896s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/environment/path.dsv
+[2.897s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/local_setup.bash
+[2.897s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/local_setup.sh
+[2.897s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/local_setup.zsh
+[2.897s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/local_setup.dsv
+[2.898s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/package.dsv
+[2.898s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/ament_index/resource_index/packages/mycobot_280_jn_moveit_config
+[2.900s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/cmake/mycobot_280_jn_moveit_configConfig.cmake
+[2.900s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/cmake/mycobot_280_jn_moveit_configConfig-version.cmake
+[2.900s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_280_jn_moveit_config/share/mycobot_280_jn_moveit_config/package.xml
+[2.904s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/future-lab/B002_Future_Lab_Bots/build/mycobot_280_jn_moveit_config

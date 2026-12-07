@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: cobot-tb4-overlay
+Version: 0.1.0
+Summary: Visualization overlay for anchoring MyCobot in the TurtleBot4 map.
+Maintainer: mhc
+Maintainer-email: mhc@todo.todo
+License: TODO

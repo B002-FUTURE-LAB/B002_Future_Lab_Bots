@@ -1,0 +1,6 @@
+source;share/cobot_tb4_overlay/hook/pythonpath.ps1
+source;share/cobot_tb4_overlay/hook/pythonpath.dsv
+source;share/cobot_tb4_overlay/hook/pythonpath.sh
+source;share/cobot_tb4_overlay/hook/ament_prefix_path.ps1
+source;share/cobot_tb4_overlay/hook/ament_prefix_path.dsv
+source;share/cobot_tb4_overlay/hook/ament_prefix_path.sh

@@ -7,12 +7,13 @@ def test_default_poses_are_complete_and_within_limits():
 
 def test_pose_names_follow_the_cycle():
     names = poses.pose_names()
-    assert names == ['home', 'look', 'drawer_A_approach', 'drawer_B_approach', 'drawer_C_approach', 'dropoff']
+    assert names == ['home', 'look', 'drawer_A_safe', 'drawer_A_approach', 'drawer_B_safe', 'drawer_B_approach',
+                     'drawer_C_safe', 'drawer_C_approach', 'dropoff']
 
 
 def test_real_mode_uses_only_taught_poses(tmp_path):
     path = str(tmp_path / 'real.yaml')
-    assert len(poses.problems(poses.load('real', path), poses.load_distances('real', path))) == 8       # nothing taught yet
+    assert len(poses.problems(poses.load('real', path), poses.load_distances('real', path))) == 11      # nothing taught yet
     for name in poses.pose_names():
         poses.save(path, name, poses.DEFAULT_POSES[name], 8 if 'drawer' in name else None)
     assert poses.problems(poses.load('real', path), poses.load_distances('real', path)) == []
@@ -44,9 +45,20 @@ def test_out_of_range_joint_is_reported():
 def test_big_swing_near_cabinet_is_warned():
     p = dict(poses.DEFAULT_POSES)
     p['home'] = list(p['drawer_A_approach'])
+    p['drawer_A_safe'] = list(p['drawer_A_approach'])
     assert not any('drawer_A' in w for w in poses.warnings(p))
-    p['home'][4] += 2.0
-    assert any('drawer_A_approach' in w for w in poses.warnings(p))
+    p['drawer_A_safe'] = list(p['home'])
+    p['drawer_A_safe'][4] += 2.0
+    assert any('home -> drawer_A_safe' in w for w in poses.warnings(p))
+    assert any('drawer_A_safe -> drawer_A_approach' in w for w in poses.warnings(p))
+
+
+def test_saving_a_safe_pose_keeps_the_drawer_distance(tmp_path):
+    path = str(tmp_path / 'real.yaml')
+    poses.save(path, 'drawer_A_approach', [0.1] * 6, 9)
+    poses.save(path, 'drawer_A_safe', [0.2] * 6)
+    assert poses.load('real', path)['drawer_A_safe'] == [0.2] * 6
+    assert poses.load_distances('real', path) == {'A': 0.09}
 
 
 def test_distance_is_saved_with_its_pose_and_kept_by_other_saves(tmp_path):

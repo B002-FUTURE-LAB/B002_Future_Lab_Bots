@@ -12,6 +12,8 @@
 # Real robot: [r] release servos (HOLD THE ARM), move it by hand, [Enter] save + lock.
 # [k] keeps the saved pose (also after a refused try); nothing is overwritten unless saved with Enter.
 # Simulation: drag the gimbal in RViz, Plan & Execute, [Enter].
+# Drawer safe pose (drawer_N_safe): waypoint clear of the cabinet; the arm goes home -> safe ->
+# drawer and back the same way. "B" teaches drawer B's safe and approach poses.
 # Drawer pose: cup in front of the item, pointing at it. Enter asks the distance to the first
 # item (cm, 5-13, one decimal allowed: 8.5 or 8,5) and saves both only if that distance
 # + 2.5 cm is possible.

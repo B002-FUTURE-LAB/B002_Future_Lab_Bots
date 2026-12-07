@@ -52,8 +52,8 @@ def test_cycle_order():
     sm, states = make()
     assert sm.run_cycle('B')
     assert sm.robot.log == [
-        'home', 'drawer_B_approach', '>drawer_B_item 8cm', 'pump_on', '~drawer_B_approach', 'home',
-        'dropoff', 'pump_off', 'home']
+        'home', 'drawer_B_safe', 'drawer_B_approach', '>drawer_B_item 8cm', 'pump_on', '~drawer_B_approach',
+        'drawer_B_safe', 'home', 'dropoff', 'pump_off', 'home']
     assert states[0] == 'GO_HOME (drawer B)' and states[-1] == 'IDLE'
 
 
@@ -63,7 +63,8 @@ def test_drawer_in_and_out_are_straight_lines():
     log = sm.robot.log
     i = log.index('>drawer_A_item 8cm')
     assert log[i - 1] == 'drawer_A_approach' and log[i + 2] == '~drawer_A_approach'
-    assert log[i - 2] == 'home' and log[i + 3] == 'home', 'goes through home both ways'
+    assert log[i - 2] == 'drawer_A_safe' and log[i + 3] == 'drawer_A_safe', 'through the safe pose both ways'
+    assert log[i - 3] == 'home' and log[i + 4] == 'home', 'and through home'
 
 
 @pytest.mark.parametrize('drawer', ['A', 'B'])
@@ -153,14 +154,14 @@ def test_failure_entering_drawer_backs_out_straight_then_home():
     assert not sm.run_cycle('B')
     assert any(s.startswith('ERROR') for s in states)
     assert 'pump_on' not in sm.robot.log
-    assert sm.robot.log[-2:] == ['~drawer_B_approach', 'home']
-    assert sm.back_out is None and not sm.near_cabinet and sm.state == 'IDLE'
+    assert sm.robot.log[-3:] == ['~drawer_B_approach', 'drawer_B_safe', 'home']
+    assert sm.back_out is None and not sm.near_cabinet and sm.past_safe is None and sm.state == 'IDLE'
 
 
 def test_failure_leaving_drawer_with_item_backs_out_then_drops():
     sm, _ = make(FakeRobot(fail_on='~drawer_B_approach'))
     assert not sm.run_cycle('B')
-    assert sm.robot.log[-5:] == ['~drawer_B_approach', 'home', 'dropoff', 'pump_off', 'home']
+    assert sm.robot.log[-6:] == ['~drawer_B_approach', 'drawer_B_safe', 'home', 'dropoff', 'pump_off', 'home']
     assert not sm.holding
     assert sm.run_cycle('B'), 'accepts a new cycle after recovering'
 
@@ -168,13 +169,25 @@ def test_failure_leaving_drawer_with_item_backs_out_then_drops():
 def test_failure_on_suction_backs_out_of_drawer():
     sm, _ = make(FakeRobot(fail_on='pump_on'))
     assert not sm.run_cycle('B')
-    assert sm.robot.log[-2:] == ['~drawer_B_approach', 'home']
+    assert sm.robot.log[-3:] == ['~drawer_B_approach', 'drawer_B_safe', 'home']
 
 
-def test_failure_near_cabinet_goes_home():
+def test_failure_going_to_the_drawer_goes_back_through_the_safe_pose():
     sm, _ = make(FakeRobot(fail_on='drawer_A_approach'))
     assert not sm.run_cycle('A')
+    assert sm.robot.log == ['home', 'drawer_A_safe', 'drawer_A_safe', 'home']
+
+
+def test_failure_going_to_the_safe_pose_goes_home():
+    sm, _ = make(FakeRobot(fail_on='drawer_A_safe'))
+    assert not sm.run_cycle('A')
     assert sm.robot.log == ['home', 'home']
+
+
+def test_failure_leaving_the_safe_pose_with_item_drops_it():
+    sm, _ = make(FakeRobot(fail_on='drawer_A_safe', nth=2))
+    assert not sm.run_cycle('A')
+    assert sm.robot.log[-4:] == ['home', 'dropoff', 'pump_off', 'home']
 
 
 def test_dropoff_is_a_free_move():
@@ -211,7 +224,7 @@ def test_gesture_looks_then_runs_the_chosen_drawer():
     offered = []
     assert sm.run_by_gesture(lambda drawers: offered.append(drawers) or 'B') == 'B'
     assert offered == [['A', 'B']]
-    assert sm.robot.log[:3] == ['look', 'home', 'drawer_B_approach'], 'from look through home to the drawer'
+    assert sm.robot.log[:4] == ['look', 'home', 'drawer_B_safe', 'drawer_B_approach'], 'look -> home -> safe -> drawer'
     assert '>drawer_B_item 8cm' in sm.robot.log and sm.robot.log[-1] == 'home'
     assert states[:2] == ['GO_LOOK', 'IDENTIFY_DRAWER (A, B)']
     assert sm.state == 'IDLE' and sm.cycles_done == 1

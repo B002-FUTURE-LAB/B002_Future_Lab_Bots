@@ -2,14 +2,18 @@
 
 Cycle for drawer N. "free" = planner chooses the path, only between poses
 clear of the cabinet; "line" = cup in a straight line along its own axis.
-Each drawer has ONE taught pose (drawer_N_approach), in front of the item.
+Each drawer has two taught poses: drawer_N_safe, a waypoint clear of the cabinet
+from which the arm can reach the drawer without touching it, and drawer_N_approach,
+in front of the item.
 
-home is the initial and the safe pose: every trip to a drawer starts and ends there.
+home is the initial and the safe pose: every trip to a drawer starts and ends there,
+and always passes through the drawer's safe pose, both ways.
 
-  IDLE -> GO_HOME (free) -> GO_DRAWER (free, to the taught pose; in front of the drawer)
+  IDLE -> GO_HOME (free) -> GO_SAFE (free, to the drawer's safe pose)
+       -> GO_DRAWER (free, safe pose -> taught pose; in front of the drawer)
        -> APPROACH (line, the taught distance + `step` per previous access, forward along the cup axis) -> SUCTION_ON
        -> RETRACT (line, back to the taught pose the same way)
-       -> BACK_TO_HOME (free) -> GO_DROPOFF (free) -> RELEASE
+       -> BACK_TO_SAFE (free) -> BACK_TO_HOME (free) -> GO_DROPOFF (free) -> RELEASE
        -> RETURN_HOME (free) -> IDLE
 
 Gesture mode (key g): the drawer is chosen by the person, with the fingers.
@@ -26,6 +30,7 @@ After `items` accesses the drawer is empty and is refused.
 
 On any error, only known-safe paths are used:
   ERROR -> if inside a drawer: straight line back out
+        -> if past the drawer's safe pose: back to it
         -> if near the cabinet: home
         -> if the item is held: release it at the dropoff
         -> home -> IDLE
@@ -43,10 +48,12 @@ import time
 # (state, action, pose or pump value). "{d}" becomes the drawer number.
 CYCLE = [
     ('GO_HOME', 'move', 'home'),
+    ('GO_SAFE', 'move', 'drawer_{d}_safe'),
     ('GO_DRAWER', 'move', 'drawer_{d}_approach'),
     ('APPROACH', 'forward', 'drawer_{d}_item'),
     ('SUCTION_ON', 'pump', True),
     ('RETRACT', 'linear', 'drawer_{d}_approach'),
+    ('BACK_TO_SAFE', 'move', 'drawer_{d}_safe'),
     ('BACK_TO_HOME', 'move', 'home'),
     ('GO_DROPOFF', 'move', 'dropoff'),
     ('RELEASE', 'pump', False),
@@ -54,7 +61,8 @@ CYCLE = [
 ]
 
 # Where the arm is, for error recovery. Set when a state starts / cleared when it ends.
-NEAR_CABINET_FROM, NEAR_CABINET_UNTIL = 'GO_DRAWER', 'BACK_TO_HOME'
+NEAR_CABINET_FROM, NEAR_CABINET_UNTIL = 'GO_SAFE', 'BACK_TO_HOME'
+PAST_SAFE_FROM, PAST_SAFE_UNTIL = 'GO_DRAWER', 'BACK_TO_SAFE'   # between the safe pose and the drawer
 INSIDE = {   # state that goes in -> (state that comes out, pose to back out to)
     'APPROACH': ('RETRACT', 'drawer_{d}_approach'),
 }
@@ -78,6 +86,7 @@ class DrawerStateMachine:
         self.holding = False
         self.back_out = None          # pose to return to in a straight line (arm inside)
         self.near_cabinet = False     # between home and a drawer
+        self.past_safe = None         # safe pose to go back to first (arm between it and the drawer)
         self.cycles_done = 0
 
     def _set(self, state):
@@ -153,6 +162,8 @@ class DrawerStateMachine:
                 self._set(f'{state} (drawer {drawer})')
                 if state == NEAR_CABINET_FROM:
                     self.near_cabinet = True
+                if state == PAST_SAFE_FROM:
+                    self.past_safe = f'drawer_{drawer}_safe'
                 if state in INSIDE:
                     self.back_out = INSIDE[state][1].format(d=drawer)
                 if action == 'move':
@@ -167,6 +178,8 @@ class DrawerStateMachine:
                         self.taken[drawer] = (self._taught(drawer), self.items_taken(drawer) + 1)
                 if state in OUT_STATES:
                     self.back_out = None
+                if state == PAST_SAFE_UNTIL:
+                    self.past_safe = None
                 if state == NEAR_CABINET_UNTIL:
                     self.near_cabinet = False
             self.cycles_done += 1
@@ -185,6 +198,10 @@ class DrawerStateMachine:
                 self._linear(self.back_out)
                 self.back_out = None
             at_home = False
+            if self.past_safe:                    # the way the arm came, never straight across
+                self._set(f'RECOVER: back to {self.past_safe} (away from the drawer)')
+                self._move(self.past_safe)
+                self.past_safe = None
             if self.near_cabinet:
                 self._set('RECOVER: home (away from the cabinet)')
                 self._move('home')
@@ -203,4 +220,5 @@ class DrawerStateMachine:
             self.robot.pump(False)
             self.holding = False
             self.back_out = None
+            self.past_safe = None
             self.near_cabinet = False

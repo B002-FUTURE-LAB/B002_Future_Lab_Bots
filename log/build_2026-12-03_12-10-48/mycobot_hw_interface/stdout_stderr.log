@@ -1,0 +1,48 @@
+running egg_info
+creating ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info
+writing ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/PKG-INFO
+writing dependency_links to ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/dependency_links.txt
+writing entry points to ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/entry_points.txt
+writing requirements to ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/requires.txt
+writing top-level names to ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/top_level.txt
+writing manifest file '../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/SOURCES.txt'
+reading manifest file '../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/SOURCES.txt'
+writing manifest file '../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info/SOURCES.txt'
+running build
+running build_py
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+copying mycobot_hw_interface/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+copying mycobot_hw_interface/mycobot_bridge.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+copying mycobot_hw_interface/simple_master_bridge.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+copying mycobot_hw_interface/arm_camera_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+copying mycobot_hw_interface/joint_state_relay.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface
+running install
+running install_lib
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface/mycobot_bridge.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface/simple_master_bridge.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface/arm_camera_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/build/lib/mycobot_hw_interface/joint_state_relay.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface/__init__.py to __init__.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface/mycobot_bridge.py to mycobot_bridge.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface/simple_master_bridge.py to simple_master_bridge.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface/arm_camera_node.py to arm_camera_node.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface/joint_state_relay.py to joint_state_relay.cpython-312.pyc
+running install_data
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/ament_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/ament_index/resource_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/ament_index/resource_index/packages
+copying resource/mycobot_hw_interface -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/ament_index/resource_index/packages
+copying package.xml -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/mycobot_hw_interface
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/mycobot_hw_interface/launch
+copying launch/mycobot_hw.launch.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/share/mycobot_hw_interface/launch
+running install_egg_info
+Copying ../../../../../build/mycobot_hw_interface/mycobot_hw_interface.egg-info to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/python3.12/site-packages/mycobot_hw_interface-0.0.0-py3.12.egg-info
+running install_scripts
+Installing arm_camera_node script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/mycobot_hw_interface
+Installing joint_state_relay script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/mycobot_hw_interface
+Installing mycobot_bridge script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_hw_interface/lib/mycobot_hw_interface
+writing list of installed files to '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_hw_interface/install.log'

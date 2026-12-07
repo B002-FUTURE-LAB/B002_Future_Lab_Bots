@@ -1,6 +1,6 @@
 #!/bin/bash
 # State machine: keys a/b fetch an item from that drawer, g gesture, h home, q quit.
-# g: the arm goes to the taught look pose and the camera waits for 1 finger (drawer A) or 2 (B).
+# g: the arm goes to the taught look pose and the camera waits for 1 finger (drawer A), 2 (B) or 3 (C).
 #    sim: PC webcam; real: cobot camera streamed by the Nano (started by RUN_REAL.sh).
 # Needs RUN_SIM.sh / RUN_REAL.sh running. In real mode, only taught poses are used.
 #
