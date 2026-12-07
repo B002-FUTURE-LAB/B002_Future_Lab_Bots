@@ -12,7 +12,7 @@ and the safe pose: every trip to a drawer starts and ends there. look is where
 the cobot camera faces the person, who shows 1 or 2 fingers to choose the
 drawer (only needed for the gesture mode, key g). Each drawer has
 ONE pose (drawer_N_approach): the cup in front of the item, pointing at it.
-Taught with it: drawer_N_distance, whole cm from the cup to the FIRST item.
+Taught with it: drawer_N_distance, cm (one decimal allowed) from the cup to the FIRST item.
 From there the state machine goes that far (+ STEP_CM per access, ITEMS accesses)
 forward in a straight line along the cup axis, turns the suction on and comes
 back to the same pose along the same line. TEACH only saves a drawer if the
@@ -81,7 +81,9 @@ def read_file(path):
 
 
 def valid_cm(cm):
-    return type(cm) is int and MIN_CM <= cm <= MAX_CM
+    """A taught distance: int or float (not bool), MIN_CM to MAX_CM, at most one decimal."""
+    return (type(cm) in (int, float) and MIN_CM <= cm <= MAX_CM
+            and abs(cm * 10 - round(cm * 10)) < 1e-6)
 
 
 def load_distances(mode, path=None):

@@ -1,12 +1,19 @@
-"""TEACH: ask the distance from the cup to the first item of a drawer (whole cm)."""
+"""TEACH: ask the distance from the cup to the first item of a drawer (cm, one decimal allowed)."""
 from drawer_picking.poses import MAX_CM, MIN_CM
 
 
 def parse_cm(text):
-    """Whole centimeters, MIN_CM to MAX_CM. Raises ValueError with the reason."""
-    if not (text.isascii() and text.isdigit() and MIN_CM <= int(text) <= MAX_CM):
-        raise ValueError(f'type a whole number from {MIN_CM} to {MAX_CM} cm')
-    return int(text)
+    """Centimeters, MIN_CM to MAX_CM, at most one decimal ("8", "8.5" or "8,5").
+
+    Returns an int for a whole number, else a float. Raises ValueError with the reason.
+    """
+    whole, sep, frac = text.replace(',', '.').partition('.')
+    ok = (whole.isascii() and whole.isdigit() and (not sep or (frac.isascii() and frac.isdigit()
+                                                               and len(frac) == 1)))
+    value = float(text.replace(',', '.')) if ok else None
+    if value is None or not MIN_CM <= value <= MAX_CM:
+        raise ValueError(f'type a number from {MIN_CM} to {MAX_CM} cm, at most one decimal (e.g. 8.5)')
+    return int(value) if value.is_integer() else value
 
 
 def ask_distance(get_key, drawer, out=print):
@@ -32,6 +39,6 @@ def ask_distance(get_key, drawer, out=print):
             if text:
                 text = text[:-1]
                 out('\b \b', end='', flush=True)
-        elif key in '0123456789.,-':          # 8.5 must be refused, not read as 85
+        elif key in '0123456789.,-':          # every typed char is shown, then checked by parse_cm
             text += key
             out(key, end='', flush=True)

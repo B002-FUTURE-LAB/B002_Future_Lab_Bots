@@ -7,7 +7,7 @@ hand) and press Enter.
 Each drawer has ONE pose: the cup in front of the item, pointing at it. The
 state machine does the rest: straight in along the cup axis, suction, straight
 back out to this pose, 2 times per drawer, 2.5 cm further each time. After Enter
-the wizard asks the distance from the pump to the FIRST item (whole cm, 5-13) and
+the wizard asks the distance from the pump to the FIRST item (cm, 5-13, e.g. 8.5) and
 saves both ONLY if the line of that distance + 2.5 cm is possible.
 The dropoff has no straight line: the arm goes there with a free move.
 
@@ -169,7 +169,7 @@ def teach(robot, mode, steps):
                                 print(f'\n  ERROR: {name} not saved ({reach:g} cm forward: {why})')
                                 break
                         poses.save(path, name, joints, cm)
-                        print(f'  saved {name} = {fmt(joints)}' + (f', first item at {cm} cm' if cm else ''))
+                        print(f'  saved {name} = {fmt(joints)}' + (f', first item at {cm:g} cm' if cm else ''))
                         failed = None
                         i += 1
                     elif key == 'r' and mode == 'real':

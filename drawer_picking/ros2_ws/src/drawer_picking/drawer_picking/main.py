@@ -7,8 +7,12 @@ g (gesture): the arm goes to the taught look pose, the camera watches the person
 who shows 1 finger (drawer A) or 2 (drawer B); then the normal cycle runs.
 Camera: --camera auto (PC webcam, simulation) or the Nano MJPEG stream URL (real robot).
 
-Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.4] [--linear-speed 0.04]
+Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.3] [--linear-speed 0.05]
        [--camera auto|N|URL] [--gesture-hold 1.5] [--gesture-timeout 30] [--no-window] [--http-port 8765]
+
+--speed only sets how fast MoveIt plans the free moves: the real arm runs them at most at the
+bridge's speed 15 (mycobot_bridge.py), so a higher value only makes it lag behind the plan.
+The straight lines are streamed by robot.py, so --linear-speed is the real cup speed.
 
 The Control Center dashboard drives the same keys over HTTP (drawer_picking/web.py).
 """
@@ -34,8 +38,8 @@ MENU = (f'\n  Keys: {" ".join(f"[{d}]" for d in poses.DRAWERS)} drawer   [g] ges
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--mode', choices=['sim', 'real'], default='sim')
-    parser.add_argument('--speed', type=float, default=0.4, help='free moves: velocity scaling 0-1')
-    parser.add_argument('--linear-speed', type=float, default=0.04,
+    parser.add_argument('--speed', type=float, default=0.3, help='free moves: velocity scaling 0-1')
+    parser.add_argument('--linear-speed', type=float, default=0.05,
                         help='straight-line moves (in/out of the drawer): cup speed, m/s')
     parser.add_argument('--settle', type=float, default=1.0, help='seconds to wait after the pump')
     parser.add_argument('--camera', default='auto',

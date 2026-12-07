@@ -4,7 +4,7 @@ The same code drives the simulation (bridge with mock:=true on the PC) and
 the real robot (bridge on the Jetson Nano).
   /move_action              MoveGroup action: free joint-space move to a pose
   /compute_cartesian_path   straight-line path of the suction cup (pump_tcp)
-  /execute_trajectory       runs that straight-line path
+  /joint_states_commands    joint targets streamed to the bridge (straight lines, re-sends)
   /compute_fk               cup position/orientation of a joint pose
   /check_state_validity     is a joint pose in collision (teach error messages)
   /pump_on, /pump_off       suction pump (std_srvs/Trigger)
@@ -20,6 +20,17 @@ Two kinds of motion:
             from where the cup is. Used to go into the drawer to the item.
             The path is checked before moving; if it
             is not a straight line along the cup axis, nothing moves.
+
+Why the straight lines are streamed here and not sent to MoveIt's /execute_trajectory:
+cobot's mycobot_bridge plays a trajectory with send_angles at speed <= 15, one point per
+time step, without waiting for the arm, in "fresh mode" (each command replaces the
+last). The arm falls behind and heads straight (in joint space) for the newest point,
+so the cup leaves the line, and the bridge reports success while the arm is still far
+away. _follow() sends the line point by point and only goes on while the arm keeps up.
+
+Every move ends in wait_arrival(): it waits until /joint_states really reaches the
+target, re-sends the target if the arm stops short (a dropped serial command), and
+raises instead of carrying on from the wrong place.
 """
 import math
 import threading
@@ -47,6 +58,12 @@ ROLLS = (0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0)
 MAX_JOINT_STEP = 0.2            # rad between path points; more = IK flip, refuse
 STEP_M = 0.005                  # straight-line paths: one IK point every 5 mm
 NEAR_LIMIT = 0.05               # rad: a joint this close to its limit is "at the limit"
+LOOKAHEAD = 3                   # line points the command may be ahead of the arm (3 x 5 mm)
+ARRIVE_TOL = 0.05               # rad per joint: "the arm is at the target"
+STALL_S = 1.5                   # s without the arm moving (and not there) = stopped short
+STILL = 0.004                   # rad: less joint motion than this = not moving
+RESEND_MAX = 0.35               # rad: only re-send a target this close (bridge goes straight to it)
+RESENDS = 3                     # re-sends before giving up
 SAME_POSE_TOL = 0.1             # rad; a linear() target this close to where the last forward line
                                 # started is taken to mean "back out along that same line"
 
@@ -152,7 +169,7 @@ class Robot:
         self.speed = speed                  # MoveIt velocity/acceleration scaling, 0-1
         self.linear_speed = linear_speed    # cup speed in straight-line moves, m/s
         self.joints = None                  # latest /joint_states, in JOINT_NAMES order
-        self.line_start = None              # actual joints where the last forward line started
+        self.line_path = None               # joint points of the last forward line (start first)
         self.move_client = ActionClient(node, MoveGroup, '/move_action')
         self.exec_client = ActionClient(node, ExecuteTrajectory, '/execute_trajectory')
         self.cartesian = node.create_client(GetCartesianPath, '/compute_cartesian_path')
@@ -161,6 +178,7 @@ class Robot:
         self.services = {name: node.create_client(Trigger, '/' + name)
                          for name in ('pump_on', 'pump_off', 'release_servos', 'lock_servos')}
         node.create_subscription(JointState, '/joint_states', self._on_joints, 10)
+        self.cmd_pub = node.create_publisher(JointState, '/joint_states_commands', 10)
         # Spin in the background so the main thread can block on user input.
         self.executor = MultiThreadedExecutor()
         self.executor.add_node(node)
@@ -196,7 +214,7 @@ class Robot:
     def move(self, name, joints, timeout=60.0):
         """Free joint-space move (planner chooses the path). Raises RuntimeError on failure."""
         self.node.get_logger().info(f'-> {name}')
-        self.line_start = None              # a free move leaves the line
+        self.line_path = None               # a free move leaves the line
         goal = MoveGroup.Goal()
         req = goal.request
         req.group_name = GROUP
@@ -275,41 +293,79 @@ class Robot:
             prev = now
         return res.solution, prev, res.fraction
 
-    def _run_line(self, name, solution, end, dist, timeout):
-        retime(solution.joint_trajectory, dist / self.linear_speed)
-        goal = ExecuteTrajectory.Goal(trajectory=solution)
-        handle = wait(self.exec_client.send_goal_async(goal), 10.0)
-        if handle is None or not handle.accepted:
-            raise RuntimeError(f'MoveIt rejected the straight line to {name}')
-        result = wait(handle.get_result_async(), timeout)
-        if result is None:
-            raise RuntimeError(f'timeout on the straight line to {name}')
-        if result.result.error_code.val != 1:
-            raise RuntimeError(f'straight line to {name} failed (MoveIt error {result.result.error_code.val})')
-        self.wait_arrival(name, end)
+    def _command(self, joints):
+        """Send one joint target to the bridge (it moves there at once, replacing any older one)."""
+        self.cmd_pub.publish(JointState(name=JOINT_NAMES, position=[float(v) for v in joints]))
+
+    def _run_line(self, name, path, dist, timeout):
+        self._follow(name, path, dist / self.linear_speed, timeout)
+        self.wait_arrival(name, path[-1])
+
+    @staticmethod
+    def _points(solution, start):
+        """Joint points of a straight-line solution, in JOINT_NAMES order, starting at `start`."""
+        traj = solution.joint_trajectory
+        order = [traj.joint_names.index(n) for n in JOINT_NAMES]
+        path = [[point.positions[i] for i in order] for point in traj.points]
+        if not path or max(abs(a - b) for a, b in zip(path[0], start)) > 1e-3:
+            path.insert(0, list(start))
+        return path
+
+    def _nearest(self, path):
+        """Index of the path point closest to where the arm is now."""
+        return min(range(len(path)), key=lambda k: max(abs(a - b) for a, b in zip(self.joints, path[k])))
+
+    def _follow(self, name, path, duration, timeout):
+        """Stream a straight-line path (5 mm points) to the bridge, at most LOOKAHEAD points
+        ahead of the arm, so it never cuts across to a far point. Raises if the arm stops following."""
+        period = duration / len(path)
+        sent, next_time = -1, time.time()
+        progress, last_progress = 0, time.time()
+        end = time.time() + duration + timeout
+        while sent < len(path) - 1:
+            now = time.time()
+            if now > end or now - last_progress > STALL_S * 3:
+                raise RuntimeError(f'{name}: the arm stopped following the straight line '
+                                   f'({progress + 1} of {len(path)} points)')
+            if self.joints is not None:
+                here = min(range(sent + 1), default=0,
+                           key=lambda k: max(abs(a - b) for a, b in zip(self.joints, path[k])))
+                if here > progress:
+                    progress, last_progress = here, now
+            if now >= next_time and sent - progress < LOOKAHEAD:
+                sent += 1
+                self._command(path[sent])
+                next_time = now + period
+            time.sleep(0.02)
 
     def linear(self, name, joints, timeout=60.0):
-        """Straight-line cup move from the current position to a joint pose.
+        """Straight-line cup move from the current position to a joint pose. Raises RuntimeError.
 
-        The line must follow the cup axis, without tilting it (checked
-        before moving). Speed: self.linear_speed m/s. Raises RuntimeError.
+        Backing out of a drawer (the target is where the last forward line started):
+        the arm goes back along the SAME joint points it went in by, in reverse, from
+        the point it is nearest to. No new plan and no new check: that path was planned
+        and checked on the way in, so backing out cannot be refused. (A new line from
+        the real arm position to the target could be a few degrees off the cup axis:
+        the arm only gets within ARRIVE_TOL of each point, up to ~1 cm at the cup.)
+
+        Otherwise: a new straight line, which must follow the cup axis without
+        tilting it (checked before moving). Speed: self.linear_speed m/s.
         """
+        path = self.line_path
+        if path is not None and max(abs(a - float(b)) for a, b in zip(path[0], joints)) <= SAME_POSE_TOL:
+            back = path[self._nearest(path)::-1]
+            self.node.get_logger().info(f'-> {name} (same line back, {(len(back) - 1) * STEP_M * 100:.1f} cm)')
+            self._run_line(name, back, max(len(back) - 1, 1) * STEP_M, timeout)
+            self.line_path = None
+            return
         start = list(self.joints)
-        # Backing out of a drawer: go to where the forward line ACTUALLY started, not to
-        # the taught joints. The arm only reaches the taught pose within wait_arrival's
-        # tolerance (0.05 rad/joint), so the forward line starts a few mm off it; a line
-        # from inside the drawer to the taught pose is then not along the cup axis.
-        if self.line_start is not None and max(
-                abs(a - float(b)) for a, b in zip(self.line_start, joints)) <= SAME_POSE_TOL:
-            joints = self.line_start
         position, quaternion = goal_pose = self.fk(joints)
         dist = check_straight(self.fk(start), goal_pose)
         if dist < 0.001:
             return                            # already there
         self.node.get_logger().info(f'-> {name} (straight line, {dist * 100:.1f} cm)')
-        solution, end, _ = self.straight_path(start, position, quaternion)
-        self._run_line(name, solution, end, dist, timeout)
-        self.line_start = None
+        solution, _, _ = self.straight_path(start, position, quaternion)
+        self._run_line(name, self._points(solution, start), dist, timeout)
 
     def ahead(self, joints, distance):
         """Cup pose `distance` m forward along the cup axis from a joint pose."""
@@ -328,8 +384,8 @@ class Robot:
             solution, end = self.forward_path(start, distance)
         except RuntimeError as err:
             raise RuntimeError(f'cannot go {distance * 100:g} cm forward: {self.why_not(start, distance, err)}') from None
-        self.line_start = start             # set before moving: recovery backs out to it too
-        self._run_line(name, solution, end, distance, timeout)
+        self.line_path = self._points(solution, start)   # set before moving: recovery backs out along it
+        self._run_line(name, self.line_path, distance, timeout)
 
     def forward_path(self, start, distance):
         """(solution, end joints) of the forward line, with the first cup roll that works.
@@ -397,23 +453,40 @@ class Robot:
 
     # --- arrival, services ---------------------------------------------------
 
-    def wait_arrival(self, name, joints, tol=0.05, timeout=10.0):
-        """Wait until /joint_states reaches the target.
+    def wait_arrival(self, name, joints, tol=ARRIVE_TOL, timeout=40.0):
+        """Wait until /joint_states reaches the target. Raises RuntimeError if it does not.
 
         cobot's mycobot_bridge reports success as soon as it has sent the last
-        trajectory point, while the real arm is still moving. Without this the
-        pump could switch before the arm arrives, and the next plan could start
-        from a stale state.
+        trajectory point, while the real arm is still moving (it runs at most at
+        speed 15). Without this the pump could switch before the arm arrives, and
+        the next plan could start from a stale state.
+
+        Waits as long as the arm keeps moving. If it stops short of the target
+        (a command lost on the serial line), the target is sent again, up to
+        RESENDS times, when it is close enough (RESEND_MAX) for the bridge's
+        direct move to be safe. Otherwise: error, never carry on from the wrong place.
         """
+        target = [float(v) for v in joints]
         end = time.time() + timeout
-        err = float('inf')
+        err, resends = float('inf'), 0
+        last, still_since = None, time.time()
         while time.time() < end:
-            if self.joints is not None:
-                err = max(abs(a - float(b)) for a, b in zip(self.joints, joints))
+            now = self.joints
+            if now is not None:
+                err = max(abs(a - b) for a, b in zip(now, target))
                 if err <= tol:
                     return
-            time.sleep(0.1)
-        self.node.get_logger().warn(f'{name}: arm still {err:.3f} rad from the target after {timeout:.0f} s')
+                if last is None or max(abs(a - b) for a, b in zip(now, last)) > STILL:
+                    last, still_since = list(now), time.time()
+                elif time.time() - still_since > STALL_S:
+                    if err > RESEND_MAX or resends >= RESENDS:
+                        break
+                    resends += 1
+                    self.node.get_logger().info(f'{name}: arm stopped {err:.3f} rad short, sending the target again')
+                    self._command(target)
+                    still_since = time.time()
+            time.sleep(0.05)
+        raise RuntimeError(f'{name}: the arm stopped {err:.3f} rad from the target (max {tol}). Check the arm')
 
     def call(self, service, timeout=5.0):
         """Call a Trigger service of the bridge. Raises RuntimeError on failure."""

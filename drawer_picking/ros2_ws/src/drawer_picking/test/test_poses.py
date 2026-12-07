@@ -62,6 +62,14 @@ def test_invalid_distances_are_not_used(tmp_path):
     path = tmp_path / 'real.yaml'
     path.write_text('drawer_A_distance: 4\ndrawer_B_distance: 14\n')
     assert poses.load_distances('real', str(path)) == {}
+    path.write_text('drawer_A_distance: 8.55\ndrawer_B_distance: true\n')
+    assert poses.load_distances('real', str(path)) == {}
+
+
+def test_decimal_distance_is_saved_and_loaded(tmp_path):
+    path = str(tmp_path / 'real.yaml')
+    poses.save(path, 'drawer_A_approach', [0.1] * 6, 8.5)
+    assert poses.load_distances('real', path) == {'A': 0.085}
 
 
 def test_example_drawers_must_be_taught():
