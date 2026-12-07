@@ -7,7 +7,7 @@ export default function NetworkStatusHeader({ healthData }) {
   const { t } = useLanguage();
 
   return (
-    <header className="glass-card p-4 rounded-xl mb-6 flex flex-wrap items-center justify-between gap-4">
+    <header className="glass-card p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4">
       <div className="flex items-center gap-3">
         <div className="p-2 bg-blue-600/20 rounded-lg text-blue-400">
           <Activity className="w-6 h-6 animate-pulse" />
