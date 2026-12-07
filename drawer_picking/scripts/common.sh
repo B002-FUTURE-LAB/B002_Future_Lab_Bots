@@ -8,6 +8,8 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTAINER=drawer_picking_ros2
+# Drawers of the cell, one letter each (A, B, ...). After teaching drawer C: DRAWERS=ABC.
+export DRAWERS="${DRAWERS:-AB}"
 
 set_mode() {
   MODE="$1"
@@ -44,7 +46,7 @@ stop_ros() {
 
 ros() {
   local tty=-i; [ -t 0 ] && tty=-it
-  docker exec $tty -e DISPLAY="${DISPLAY:-:0}" "$CONTAINER" bash -c "$ROS_ENV; $*"
+  docker exec $tty -e DISPLAY="${DISPLAY:-:0}" -e DRAWERS "$CONTAINER" bash -c "$ROS_ENV; $*"
 }
 
 # --- gesture camera ----------------------------------------------------------

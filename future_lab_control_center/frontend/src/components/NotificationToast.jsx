@@ -6,7 +6,7 @@ export default function NotificationToast({ notification, onClose }) {
     if (notification) {
       const timer = setTimeout(() => {
         onClose();
-      }, 15000); // Auto-dismiss após 15 segundos
+      }, 15000); // auto-dismiss after 15 s
       return () => clearTimeout(timer);
     }
   }, [notification, onClose]);
@@ -41,7 +41,7 @@ export default function NotificationToast({ notification, onClose }) {
       
       <div className="flex-1 text-sm space-y-1">
         <h4 className="font-bold text-sm tracking-wide">
-          {notification.title || (isPanic ? '🚨 PÂNICO ATIVADO' : isError ? '❌ ERRO DE OPERAÇÃO' : isWarning ? '⚠️ ATENÇÃO / POSES PENDENTES' : '✅ OPERAÇÃO CONCLUÍDA')}
+          {notification.title || (isPanic ? '🚨 PANIC ACTIVATED' : isError ? '❌ OPERATION ERROR' : isWarning ? '⚠️ WARNING' : '✅ OPERATION COMPLETE')}
         </h4>
         <p className="text-xs leading-relaxed opacity-95">
           {notification.message}
@@ -51,7 +51,7 @@ export default function NotificationToast({ notification, onClose }) {
       <button
         onClick={onClose}
         className="p-1 hover:bg-white/10 rounded-lg text-slate-300 transition-colors"
-        title="Fechar Notificação"
+        title="Close notification"
       >
         <X className="w-4 h-4" />
       </button>

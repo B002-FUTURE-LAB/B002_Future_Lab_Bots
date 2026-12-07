@@ -1,26 +1,15 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext } from 'react';
 import { translations, translateBackendText } from '../utils/translations';
 
 const LanguageContext = createContext();
 
 export const LanguageProvider = ({ children }) => {
-  const [lang, setLang] = useState('en');
-
-  useEffect(() => {
-    const saved = localStorage.getItem('future_lab_lang');
-    if (saved && (saved === 'pt' || saved === 'en')) {
-      setLang(saved);
-    }
-  }, []);
-
-  const toggleLanguage = (newLang) => {
-    const l = newLang || (lang === 'pt' ? 'en' : 'pt');
-    setLang(l);
-    localStorage.setItem('future_lab_lang', l);
-  };
+  // Cobot demo dashboard: English only (no language switch).
+  const lang = 'en';
+  const toggleLanguage = () => {};
 
   const t = (key) => {
-    return translations[lang]?.[key] || translations['pt']?.[key] || key;
+    return translations.en[key] || key;
   };
 
   const tb = (text) => {
@@ -38,9 +27,9 @@ export const useLanguage = () => {
   const context = useContext(LanguageContext);
   if (!context) {
     return {
-      lang: 'pt',
+      lang: 'en',
       toggleLanguage: () => {},
-      t: (key) => translations['pt']?.[key] || key,
+      t: (key) => translations.en[key] || key,
       tb: (text) => text
     };
   }

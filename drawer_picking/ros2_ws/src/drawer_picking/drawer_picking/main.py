@@ -8,7 +8,9 @@ who shows 1 finger (drawer A) or 2 (drawer B); then the normal cycle runs.
 Camera: --camera auto (PC webcam, simulation) or the Nano MJPEG stream URL (real robot).
 
 Usage: ros2 run drawer_picking drawer_state_machine --mode sim|real [--speed 0.4] [--linear-speed 0.04]
-       [--camera auto|N|URL] [--gesture-hold 1.5] [--gesture-timeout 30] [--no-window]
+       [--camera auto|N|URL] [--gesture-hold 1.5] [--gesture-timeout 30] [--no-window] [--http-port 8765]
+
+The Control Center dashboard drives the same keys over HTTP (drawer_picking/web.py).
 """
 import argparse
 import queue
@@ -22,8 +24,11 @@ from drawer_picking.gesture import GestureReader
 from drawer_picking.keyboard import Keyboard
 from drawer_picking.robot import Robot
 from drawer_picking.state_machine import DrawerStateMachine
+from drawer_picking import web
 
-MENU = '\n  Keys: [A] [B] drawer   [g] gesture (1 finger = A, 2 = B)   [h] home   [q] quit\n'
+MENU = (f'\n  Keys: {" ".join(f"[{d}]" for d in poses.DRAWERS)} drawer   [g] gesture ('
+        + ', '.join(f'{i + 1} finger{"s" * (i > 0)} = {d}' for i, d in enumerate(poses.DRAWERS))
+        + ')   [h] home   [q] quit\n')
 
 
 def main():
@@ -38,6 +43,7 @@ def main():
     parser.add_argument('--gesture-hold', type=float, default=1.5, help='seconds the fingers must be held')
     parser.add_argument('--gesture-timeout', type=float, default=30.0, help='seconds to wait for a gesture')
     parser.add_argument('--no-window', action='store_true', help='do not show the camera window')
+    parser.add_argument('--http-port', type=int, default=8765, help='dashboard API port (0 = off)')
     args, ros_args = parser.parse_known_args()
 
     pose_set = poses.load(args.mode)
@@ -56,9 +62,16 @@ def main():
     requests = queue.Queue()
     robot = Robot(node, args.speed, args.linear_speed)
 
+    status = None
+
+    def on_state(state):
+        log.info(f'[STATE] {state}')
+        if status:
+            status.on_state(state)
+
     sm = DrawerStateMachine(robot, pose_set, distances, poses.DRAWERS, args.settle,
-                            on_state=lambda state: log.info(f'[STATE] {state}'), step=poses.STEP_CM / 100,
-                            items=poses.ITEMS)
+                            on_state=on_state, step=poses.STEP_CM / 100, items=poses.ITEMS)
+    status = web.Status(args.mode, sm, poses.DRAWERS, poses.ITEMS)
     stop = threading.Event()
     reader = GestureReader(args.camera, args.gesture_hold, window=not args.no_window, log=log.info)
     by_fingers = {i + 1: d for i, d in enumerate(poses.DRAWERS)}       # 1 -> A, 2 -> B
@@ -87,6 +100,9 @@ def main():
                   'cabinet, move it out first (TEACH.sh: [r] release). Press Enter to continue... ')
         sm.go_home()
         threading.Thread(target=read_keys, daemon=True).start()
+        if args.http_port:
+            web.serve(args.http_port, status, requests, set(poses.DRAWERS) | {'g', 'h'})
+            log.info(f'Dashboard API on http://0.0.0.0:{args.http_port}/status')
         print(MENU, flush=True)
         while rclpy.ok():
             try:
