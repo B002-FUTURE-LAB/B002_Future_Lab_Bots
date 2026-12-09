@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Future Lab — Drawer Picking
+Comment=Sobe o lab e abre o painel do drawer picking (Cobot)
+Exec=bash /home/future-lab/B002_Future_Lab_Bots/future_lab_control_center/START_DRAWER.sh
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;Robotics;
+Actions=Reset;Check;
+
+[Desktop Action Reset]
+Name=Reset completo (derruba e sobe tudo)
+Exec=bash /home/future-lab/B002_Future_Lab_Bots/future_lab_control_center/START_DRAWER.sh --reset
+
+[Desktop Action Check]
+Name=Somente diagnóstico
+Exec=bash /home/future-lab/B002_Future_Lab_Bots/future_lab_control_center/START_DRAWER.sh --check
