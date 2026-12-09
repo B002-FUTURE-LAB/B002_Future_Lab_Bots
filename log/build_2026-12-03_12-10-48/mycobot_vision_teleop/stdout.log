@@ -1,0 +1,44 @@
+running egg_info
+creating ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info
+writing ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/PKG-INFO
+writing dependency_links to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/dependency_links.txt
+writing entry points to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/entry_points.txt
+writing requirements to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/requires.txt
+writing top-level names to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/top_level.txt
+writing manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+reading manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+writing manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+running build
+running build_py
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib
+creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+copying mycobot_vision_teleop/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+copying mycobot_vision_teleop/face_detector_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+copying mycobot_vision_teleop/visual_servo_controller_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+running install
+running install_lib
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/face_detector_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/visual_servo_controller_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/__init__.py to __init__.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/face_detector_node.py to face_detector_node.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/visual_servo_controller_node.py to visual_servo_controller_node.cpython-312.pyc
+running install_data
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index/packages
+copying resource/mycobot_vision_teleop -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index/packages
+copying package.xml -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/launch
+copying launch/03_visual_servo.launch.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/launch
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/config
+copying config/visual_servo.yaml -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/config
+creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/rviz
+running install_egg_info
+Copying ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop-0.0.1-py3.12.egg-info
+running install_scripts
+Installing face_detector_node script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/mycobot_vision_teleop
+Installing visual_servo_controller_node script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/mycobot_vision_teleop
+writing list of installed files to '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/install.log'

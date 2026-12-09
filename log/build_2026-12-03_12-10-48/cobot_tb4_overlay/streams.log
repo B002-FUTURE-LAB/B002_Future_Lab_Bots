@@ -1,0 +1,47 @@
+[3.816s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/integration_cobot_tb4/ros2_ws/src/cobot_tb4_overlay': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../../../build/cobot_tb4_overlay build --build-base /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build install --record /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/install.log --install-scripts $base/lib/cobot_tb4_overlay --single-version-externally-managed install_data
+[4.189s] running egg_info
+[4.189s] creating ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info
+[4.221s] writing ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/PKG-INFO
+[4.221s] writing dependency_links to ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/dependency_links.txt
+[4.222s] writing entry points to ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/entry_points.txt
+[4.223s] writing requirements to ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/requires.txt
+[4.223s] writing top-level names to ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/top_level.txt
+[4.224s] writing manifest file '../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/SOURCES.txt'
+[4.281s] reading manifest file '../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/SOURCES.txt'
+[4.285s] writing manifest file '../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info/SOURCES.txt'
+[4.285s] running build
+[4.285s] running build_py
+[4.286s] creating /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build
+[4.286s] creating /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib
+[4.287s] creating /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay
+[4.287s] copying cobot_tb4_overlay/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay
+[4.289s] copying cobot_tb4_overlay/static_cobot_joint_state_publisher.py -> /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay
+[4.289s] copying cobot_tb4_overlay/udp_joint_state_importer.py -> /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay
+[4.290s] copying cobot_tb4_overlay/table_marker_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay
+[4.292s] running install
+[4.299s] running install_lib
+[4.325s] creating /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay
+[4.325s] copying /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay
+[4.325s] copying /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay/static_cobot_joint_state_publisher.py -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay
+[4.325s] copying /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay/udp_joint_state_importer.py -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay
+[4.326s] copying /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build/lib/cobot_tb4_overlay/table_marker_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay
+[4.328s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay/__init__.py to __init__.cpython-312.pyc
+[4.328s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay/static_cobot_joint_state_publisher.py to static_cobot_joint_state_publisher.cpython-312.pyc
+[4.330s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay/udp_joint_state_importer.py to udp_joint_state_importer.cpython-312.pyc
+[4.331s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay/table_marker_node.py to table_marker_node.cpython-312.pyc
+[4.333s] running install_data
+[4.333s] creating /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/ament_index
+[4.333s] creating /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/ament_index/resource_index
+[4.333s] creating /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/ament_index/resource_index/packages
+[4.334s] copying resource/cobot_tb4_overlay -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/ament_index/resource_index/packages
+[4.334s] copying package.xml -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/cobot_tb4_overlay
+[4.335s] creating /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/cobot_tb4_overlay/launch
+[4.335s] copying launch/integrated_scene.launch.py -> /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/share/cobot_tb4_overlay/launch
+[4.335s] running install_egg_info
+[4.498s] Copying ../../../../build/cobot_tb4_overlay/cobot_tb4_overlay.egg-info to /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages/cobot_tb4_overlay-0.1.0-py3.12.egg-info
+[4.498s] running install_scripts
+[4.650s] Installing static_cobot_joint_state_publisher script to /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/cobot_tb4_overlay
+[4.650s] Installing table_marker_node script to /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/cobot_tb4_overlay
+[4.650s] Installing udp_joint_state_importer script to /home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/cobot_tb4_overlay
+[4.650s] writing list of installed files to '/home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/install.log'
+[5.063s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/integration_cobot_tb4/ros2_ws/src/cobot_tb4_overlay' returned '0': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/future-lab/B002_Future_Lab_Bots/install/cobot_tb4_overlay/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../../../build/cobot_tb4_overlay build --build-base /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/build install --record /home/future-lab/B002_Future_Lab_Bots/build/cobot_tb4_overlay/install.log --install-scripts $base/lib/cobot_tb4_overlay --single-version-externally-managed install_data

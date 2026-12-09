@@ -1,0 +1,4 @@
+[console_scripts]
+static_cobot_joint_state_publisher = cobot_tb4_overlay.static_cobot_joint_state_publisher:main
+table_marker_node = cobot_tb4_overlay.table_marker_node:main
+udp_joint_state_importer = cobot_tb4_overlay.udp_joint_state_importer:main

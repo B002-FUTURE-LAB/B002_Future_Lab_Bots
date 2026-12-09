@@ -1,0 +1,46 @@
+[2.117s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_vision_teleop': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../../../../build/mycobot_vision_teleop build --build-base /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build install --record /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/install.log --install-scripts $base/lib/mycobot_vision_teleop --single-version-externally-managed install_data
+[2.471s] running egg_info
+[2.472s] creating ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info
+[2.497s] writing ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/PKG-INFO
+[2.498s] writing dependency_links to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/dependency_links.txt
+[2.498s] writing entry points to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/entry_points.txt
+[2.498s] writing requirements to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/requires.txt
+[2.498s] writing top-level names to ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/top_level.txt
+[2.498s] writing manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+[2.548s] reading manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+[2.548s] writing manifest file '../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info/SOURCES.txt'
+[2.548s] running build
+[2.549s] running build_py
+[2.549s] creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build
+[2.549s] creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib
+[2.549s] creating /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+[2.549s] copying mycobot_vision_teleop/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+[2.549s] copying mycobot_vision_teleop/face_detector_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+[2.550s] copying mycobot_vision_teleop/visual_servo_controller_node.py -> /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop
+[2.551s] running install
+[2.558s] running install_lib
+[2.582s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+[2.583s] copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+[2.583s] copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/face_detector_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+[2.583s] copying /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build/lib/mycobot_vision_teleop/visual_servo_controller_node.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop
+[2.583s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/__init__.py to __init__.cpython-312.pyc
+[2.584s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/face_detector_node.py to face_detector_node.cpython-312.pyc
+[2.587s] byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop/visual_servo_controller_node.py to visual_servo_controller_node.cpython-312.pyc
+[2.590s] running install_data
+[2.590s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index
+[2.590s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index
+[2.591s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index/packages
+[2.591s] copying resource/mycobot_vision_teleop -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/ament_index/resource_index/packages
+[2.591s] copying package.xml -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop
+[2.591s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/launch
+[2.591s] copying launch/03_visual_servo.launch.py -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/launch
+[2.592s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/config
+[2.592s] copying config/visual_servo.yaml -> /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/config
+[2.592s] creating /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/share/mycobot_vision_teleop/rviz
+[2.592s] running install_egg_info
+[2.623s] Copying ../../../../../build/mycobot_vision_teleop/mycobot_vision_teleop.egg-info to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages/mycobot_vision_teleop-0.0.1-py3.12.egg-info
+[2.624s] running install_scripts
+[2.795s] Installing face_detector_node script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/mycobot_vision_teleop
+[2.796s] Installing visual_servo_controller_node script to /home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/mycobot_vision_teleop
+[2.796s] writing list of installed files to '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/install.log'
+[2.867s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_vision_teleop' returned '0': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/future-lab/B002_Future_Lab_Bots/install/mycobot_vision_teleop/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../../../../build/mycobot_vision_teleop build --build-base /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/build install --record /home/future-lab/B002_Future_Lab_Bots/build/mycobot_vision_teleop/install.log --install-scripts $base/lib/mycobot_vision_teleop --single-version-externally-managed install_data

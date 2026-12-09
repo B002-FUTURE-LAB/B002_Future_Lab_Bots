@@ -12,6 +12,9 @@ elif [ "$1" == "--check" ]; then
     MODE="check"
 fi
 
+# URL aberta no final. O START_DRAWER.sh troca para /drawer; sem nada, abre o painel geral.
+LAB_URL="${LAB_URL:-http://localhost:3000}"
+
 LOG_FILE="/tmp/start_lab_$(date +%F_%H%M%S).log"
 exec > >(tee -i "$LOG_FILE") 2>&1
 
@@ -179,8 +182,8 @@ fi
 
 # 12. Navegador
 if [ "$MODE" != "check" ]; then
-    log_info "Abrindo painel no navegador..."
-    xdg-open http://localhost:3000 >/dev/null 2>&1 || true
+    log_info "Abrindo painel no navegador ($LAB_URL)..."
+    xdg-open "$LAB_URL" >/dev/null 2>&1 || true
 fi
 
 echo "============================================================"

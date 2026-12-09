@@ -1,0 +1,68 @@
+running egg_info
+creating ../../../../build/drawer_picking/drawer_picking.egg-info
+writing ../../../../build/drawer_picking/drawer_picking.egg-info/PKG-INFO
+writing dependency_links to ../../../../build/drawer_picking/drawer_picking.egg-info/dependency_links.txt
+writing entry points to ../../../../build/drawer_picking/drawer_picking.egg-info/entry_points.txt
+writing requirements to ../../../../build/drawer_picking/drawer_picking.egg-info/requires.txt
+writing top-level names to ../../../../build/drawer_picking/drawer_picking.egg-info/top_level.txt
+writing manifest file '../../../../build/drawer_picking/drawer_picking.egg-info/SOURCES.txt'
+reading manifest file '../../../../build/drawer_picking/drawer_picking.egg-info/SOURCES.txt'
+writing manifest file '../../../../build/drawer_picking/drawer_picking.egg-info/SOURCES.txt'
+running build
+running build_py
+creating /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build
+creating /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib
+creating /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/gesture.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/state_machine.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/teach.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/poses.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/robot.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/keyboard.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/prompt.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/cabinet.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+copying drawer_picking/main.py -> /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking
+running install
+running install_lib
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/gesture.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/state_machine.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/teach.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/poses.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/robot.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/keyboard.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/__init__.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/prompt.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/cabinet.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+copying /home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/build/lib/drawer_picking/main.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/gesture.py to gesture.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/state_machine.py to state_machine.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/teach.py to teach.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/poses.py to poses.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/robot.py to robot.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/keyboard.py to keyboard.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/__init__.py to __init__.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/prompt.py to prompt.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/cabinet.py to cabinet.cpython-312.pyc
+byte-compiling /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking/main.py to main.cpython-312.pyc
+running install_data
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/ament_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/ament_index/resource_index
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/ament_index/resource_index/packages
+copying resource/drawer_picking -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/ament_index/resource_index/packages
+copying package.xml -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/launch
+copying launch/drawer_cell.launch.py -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/launch
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/config
+copying config/drawer_cell.rviz -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/config
+creating /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/meshes
+copying meshes/kks5_wall_assembly.stl -> /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/share/drawer_picking/meshes
+running install_egg_info
+Copying ../../../../build/drawer_picking/drawer_picking.egg-info to /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/python3.12/site-packages/drawer_picking-0.2.0-py3.12.egg-info
+running install_scripts
+Installing cabinet_marker script to /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/drawer_picking
+Installing drawer_gesture_test script to /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/drawer_picking
+Installing drawer_state_machine script to /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/drawer_picking
+Installing drawer_teach script to /home/future-lab/B002_Future_Lab_Bots/install/drawer_picking/lib/drawer_picking
+writing list of installed files to '/home/future-lab/B002_Future_Lab_Bots/build/drawer_picking/install.log'

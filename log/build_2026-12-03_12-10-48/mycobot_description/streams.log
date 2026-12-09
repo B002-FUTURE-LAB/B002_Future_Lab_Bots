@@ -1,0 +1,58 @@
+[2.013s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description -DCMAKE_INSTALL_PREFIX=/home/future-lab/B002_Future_Lab_Bots/install/mycobot_description
+[2.399s] -- The C compiler identification is GNU 13.3.0
+[2.639s] -- The CXX compiler identification is GNU 13.3.0
+[2.676s] -- Detecting C compiler ABI info
+[2.894s] -- Detecting C compiler ABI info - done
+[2.929s] -- Check for working C compiler: /usr/bin/cc - skipped
+[2.930s] -- Detecting C compile features
+[2.930s] -- Detecting C compile features - done
+[2.979s] -- Detecting CXX compiler ABI info
+[3.205s] -- Detecting CXX compiler ABI info - done
+[3.226s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[3.227s] -- Detecting CXX compile features
+[3.227s] -- Detecting CXX compile features - done
+[3.241s] -- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+[3.602s] -- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+[4.057s] -- Configuring done (2.0s)
+[4.066s] -- Generating done (0.0s)
+[4.123s] -- Build files have been written to: /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description
+[4.123s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake /home/future-lab/B002_Future_Lab_Bots/cobot/mycobot_docker/custom_ws/src/mycobot_description -DCMAKE_INSTALL_PREFIX=/home/future-lab/B002_Future_Lab_Bots/install/mycobot_description
+[4.123s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description -- -j4 -l4
+[4.176s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --build /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description -- -j4 -l4
+[4.179s] Invoking command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description
+[4.195s] -- Install configuration: ""
+[4.195s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf
+[4.195s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn
+[4.196s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint6.png
+[4.196s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint6.dae
+[4.200s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/pump_box.dae
+[4.206s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/mycobot_280_jn.urdf.xacro
+[4.206s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint7.dae
+[4.211s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/pump_head.dae
+[4.222s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint5.png
+[4.223s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint3.dae
+[4.239s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint2.dae
+[4.249s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint3.png
+[4.250s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint5.dae
+[4.261s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint2.png
+[4.261s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/camera_flange.dae
+[4.280s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint1_jet.dae
+[4.345s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint4.png
+[4.345s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint4.dae
+[4.348s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/urdf/mycobot_280_jn/joint7.png
+[4.348s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/package_run_dependencies/mycobot_description
+[4.348s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/parent_prefix_path/mycobot_description
+[4.348s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/ament_prefix_path.sh
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/ament_prefix_path.dsv
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/path.sh
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/environment/path.dsv
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.bash
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.sh
+[4.356s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.zsh
+[4.358s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/local_setup.dsv
+[4.358s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/package.dsv
+[4.358s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/ament_index/resource_index/packages/mycobot_description
+[4.361s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/cmake/mycobot_descriptionConfig.cmake
+[4.361s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/cmake/mycobot_descriptionConfig-version.cmake
+[4.361s] -- Installing: /home/future-lab/B002_Future_Lab_Bots/install/mycobot_description/share/mycobot_description/package.xml
+[4.372s] Invoked command in '/home/future-lab/B002_Future_Lab_Bots/build/mycobot_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy DEBUGINFOD_URLS=https://debuginfod.ubuntu.com /usr/bin/cmake --install /home/future-lab/B002_Future_Lab_Bots/build/mycobot_description

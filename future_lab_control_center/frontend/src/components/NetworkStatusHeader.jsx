@@ -2,7 +2,7 @@ import React from 'react';
 import { Activity, Wifi, Camera, Bot, Globe } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
-export default function NetworkStatusHeader({ healthData }) {
+export default function NetworkStatusHeader({ healthData, subtitle, showTurtleBot = true }) {
   const devices = healthData?.devices || {};
   const { lang, toggleLanguage, t } = useLanguage();
 
@@ -14,7 +14,7 @@ export default function NetworkStatusHeader({ healthData }) {
         </div>
         <div>
           <h1 className="text-xl font-bold tracking-wide">{t('systemTitle')}</h1>
-          <p className="text-xs text-slate-400">{t('systemSubtitle')}</p>
+          <p className="text-xs text-slate-400">{subtitle || t('systemSubtitle')}</p>
         </div>
       </div>
 
@@ -57,13 +57,15 @@ export default function NetworkStatusHeader({ healthData }) {
         </div>
 
         {/* TurtleBot 4 */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
-          <Bot className={`w-4 h-4 ${devices.turtlebot4?.online ? 'text-emerald-400' : 'text-slate-500'}`} />
-          <span className="text-slate-300 font-medium">{t('turtlebot4')}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.turtlebot4?.online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>
-            {devices.turtlebot4?.online ? 'ONLINE' : t('disconnected')}
-          </span>
-        </div>
+        {showTurtleBot && (
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
+            <Bot className={`w-4 h-4 ${devices.turtlebot4?.online ? 'text-emerald-400' : 'text-slate-500'}`} />
+            <span className="text-slate-300 font-medium">{t('turtlebot4')}</span>
+            <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.turtlebot4?.online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>
+              {devices.turtlebot4?.online ? 'ONLINE' : t('disconnected')}
+            </span>
+          </div>
+        )}
       </div>
     </header>
   );
