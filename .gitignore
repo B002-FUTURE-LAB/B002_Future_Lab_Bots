@@ -10,3 +10,10 @@ node_modules/
 .agent_token
 **/.agent_token
 site/
+
+# drawer_picking: colcon output, Python bytecode and pose backups
+drawer_picking/**/build/
+drawer_picking/**/install/
+drawer_picking/**/log/
+drawer_picking/**/__pycache__/
+drawer_picking/config/*.bak
