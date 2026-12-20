@@ -1,12 +1,36 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Camera, Power, PowerOff, CheckCircle, AlertTriangle, RefreshCw, FlaskConical, Search, XCircle, Loader2 } from 'lucide-react';
+import { ExternalLink, ScanSearch, VideoOff, Wind } from 'lucide-react';
+import { Btn, Info, Panel, Row, State, Stream } from './ui';
+import { CAN_COLOR, CanIcon, canKind, canLabel } from './cans';
 import { useLanguage } from '../context/LanguageContext';
+import { getJson, send } from '../utils/api';
+
+const BOX_EVERY_MS = 200;
+
+/* Caixa na cor da lata de maior confiança. O viewBox é o quadro original, então ela
+   acompanha o vídeo em qualquer tamanho de tela. */
+function DetectionBox({ found }) {
+  const [w, h] = found.frame;
+  const [x1, y1, x2, y2] = found.box;
+  const color = CAN_COLOR[canKind(found.class)] || 'var(--warn)';
+  const labelY = y1 > h / 10 ? y1 - h / 50 : Math.min(h - h / 50, y2 + h / 14); // sem espaço em cima, vai embaixo
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 w-full h-full" aria-hidden="true">
+      <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={h / 100} rx={h / 120} />
+      <text x={x1} y={labelY} fill={color} stroke="#0b141d" strokeWidth={h / 90} paintOrder="stroke" fontSize={h / 14} fontWeight="700">
+        {Math.round(found.confidence * 100)}%
+      </text>
+    </svg>
+  );
+}
 
 export default function CameraVisionPanel({
   streamUrl,
   cameraOnline,
   lastYolo,
-  yoloConfThreshold = 0.60,
+  yoloConf = 0.60,
+  onConfChange,
+  armReady = true,
   pumpActive,
   yoloTestActive,
   onTogglePump,
@@ -21,6 +45,38 @@ export default function CameraVisionPanel({
   const [restarting, setRestarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const retryTimers = useRef([]);
+  const [found, setFound] = useState(null);
+  const [conf, setConf] = useState(Math.round(yoloConf * 100));
+  const confTimer = useRef(null);
+
+  // Só segue o servidor quando ninguém está mexendo no controle.
+  useEffect(() => {
+    if (!confTimer.current) setConf(Math.round(yoloConf * 100));
+  }, [yoloConf]);
+  const changeConf = (value) => {
+    setConf(value);
+    onConfChange(value / 100);
+    clearTimeout(confTimer.current);
+    confTimer.current = setTimeout(async () => {
+      await send('cell/mode', 'POST', { yolo_conf: value / 100 });
+      confTimer.current = setTimeout(() => { confTimer.current = null; onConfChange(null); }, 2500);
+    }, 150);
+  };
+  useEffect(() => () => clearTimeout(confTimer.current), []);
+
+  useEffect(() => {
+    if (!yoloTestActive || !cameraOnline) { setFound(null); return undefined; }
+    let alive = true;
+    let timer;
+    const loop = async () => {
+      const data = document.hidden ? null : await getJson('cobot/detection');
+      if (!alive) return;
+      setFound(data?.detection || null);
+      timer = setTimeout(loop, BOX_EVERY_MS);
+    };
+    loop();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [yoloTestActive, cameraOnline]);
 
   const rawUrl = streamUrl || `http://${streamHost}:8080/stream.mjpg`;
   const liveUrl = `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}t=${streamKey}`;
@@ -35,6 +91,7 @@ export default function CameraVisionPanel({
   useEffect(() => {
     if (streamError && !restarting && !stopping && cameraOnline) {
       const interval = setInterval(() => {
+        setStreamError(false); // sem isto a imagem nunca volta a ser tentada
         setStreamKey(Date.now());
       }, 3000);
       return () => clearInterval(interval);
@@ -94,204 +151,87 @@ export default function CameraVisionPanel({
     }, 2000);
   };
 
-  const getDetectionBadge = () => {
-    if (!isFresh || !lastYolo || !lastYolo.class) return null;
-    const cls = (lastYolo.class || '').toLowerCase();
-    const confVal = lastYolo.confidence ?? 0;
-    const confPct = (confVal * 100).toFixed(0);
-
-    if (cls.includes('red') || cls.includes('vermelha') || cls.includes('triangle')) {
-      return {
-        bg: 'bg-red-950/90 border-red-500/70 text-red-200 shadow-red-900/50',
-        dot: 'bg-red-500',
-        label: `${t('redTin')} — ${confPct}%`
-      };
-    }
-    if (cls.includes('blue') || cls.includes('azul') || cls.includes('square')) {
-      return {
-        bg: 'bg-blue-950/90 border-blue-500/70 text-blue-200 shadow-blue-900/50',
-        dot: 'bg-blue-500',
-        label: `${t('blueTin')} — ${confPct}%`
-      };
-    }
-    return {
-      bg: 'bg-emerald-950/90 border-emerald-500/70 text-emerald-200 shadow-emerald-900/50',
-      dot: 'bg-emerald-500',
-      label: `${t('objectDetected')} (${lastYolo.class}) — ${confPct}%`
-    };
-  };
-
-  const badge = getDetectionBadge();
+  const box = found && found.confidence * 100 >= conf ? found : null;
+  const seen = box || (isFresh && lastYolo.confidence * 100 >= conf ? lastYolo : null);
   const isBusy = restarting || stopping;
 
   return (
-    <div className="glass-card p-5 rounded-xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between border-b border-slate-700 pb-3 gap-2">
-        <h2 className="text-lg font-bold flex items-center gap-2">
-          <Camera className="w-5 h-5 text-emerald-400" />
-          {t('visionTitle')}
-        </h2>
-        
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleStartOrRestart}
-            disabled={isBusy}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 btn-hover transition-all duration-150 ${
-              isBusy
-                ? 'bg-slate-700 text-slate-400 cursor-not-allowed border border-slate-600'
-                : cameraOnline
-                  ? 'bg-blue-600/30 hover:bg-blue-600 text-blue-300 border border-blue-500/40'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30'
-            }`}
-          >
-            {restarting ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                {t('loading')}
-              </>
-            ) : cameraOnline ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5" />
-                {t('restartCamera')}
-              </>
-            ) : (
-              <>
-                <Power className="w-3.5 h-3.5" />
-                {t('startCamera')}
-              </>
-            )}
-          </button>
+    <Panel
+      title={t('visionTitle')}
+      aside={(
+        <a href={rawUrl} target="_blank" rel="noopener noreferrer" className="info" aria-label={t('rawStream')} title={t('rawStream')}>
+          <ExternalLink className="w-5 h-5" aria-hidden="true" />
+        </a>
+      )}
+    >
+      <div className="space-y-4">
+        <div className="video">
+          {isBusy ? (
+            <p>{t('loading')}</p>
+          ) : !streamError ? (
+            <>
+              <Stream
+                src={liveUrl}
+                alt={t('visionTitle')}
+                onError={() => {
+                  if (!restarting && !stopping) setStreamError(true);
+                }}
+              />
+              {box && <DetectionBox found={box} />}
+            </>
+          ) : (
+            <>
+              <VideoOff className="w-12 h-12" aria-hidden="true" />
+              <p>{cameraOnline ? t('reconnecting') : t('cameraOffline')}</p>
+            </>
+          )}
+        </div>
 
-          <button
-            onClick={handleStop}
-            disabled={!cameraOnline || isBusy}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all duration-150 ${
-              !cameraOnline || isBusy
-                ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed border border-slate-700/50'
-                : 'bg-red-600/30 hover:bg-red-600 text-red-300 border border-red-500/40 btn-hover'
-            }`}
-          >
-            {stopping ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                {t('loading')}
-              </>
-            ) : (
-              <>
-                <PowerOff className="w-3.5 h-3.5" />
-                {t('turnOffCamera')}
-              </>
-            )}
-          </button>
+        <div className="inset-card">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex items-center gap-3 text-[19px] font-semibold">
+              {yoloTestActive && seen && <CanIcon kind={canKind(seen.class)} className="w-7 h-7" />}
+              <span>
+                {!yoloTestActive ? t('visionOff') : seen ? `${canLabel(t, seen.class)}, ${Math.round(seen.confidence * 100)}%` : t('noTinDetected')}
+              </span>
+            </p>
+            <Btn
+              icon={ScanSearch}
+              kind={yoloTestActive ? 'default' : 'primary'}
+              tip={!cameraOnline ? t('needCamera') : t('yoloTestText')}
+              onClick={() => onToggleYoloTest(!yoloTestActive)}
+              disabled={!cameraOnline || isBusy}
+            >
+              {yoloTestActive ? t('stopTestYolo') : t('testYolo')}
+            </Btn>
+          </div>
+          <div className="mt-4">
+            <span className="flex justify-between gap-3">
+              <span className="font-semibold inline-flex items-center">{t('confTitle')}<Info text={t('confSub')} /></span>
+              <span className="text-xl font-semibold">{conf}%</span>
+            </span>
+            <input type="range" aria-label={t('confTitle')} min="10" max="95" step="5" value={conf} onChange={(e) => changeConf(Number(e.target.value))} />
+          </div>
+        </div>
 
-          <button
-            onClick={() => onToggleYoloTest(!yoloTestActive)}
-            disabled={!cameraOnline || isBusy}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all duration-150 ${
-              !cameraOnline || isBusy
-                ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed border border-slate-700/50'
-                : yoloTestActive
-                  ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-900/40 btn-hover'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 btn-hover'
-            }`}
-          >
-            <FlaskConical className={`w-3.5 h-3.5 ${yoloTestActive ? 'animate-pulse' : ''}`} />
-            {yoloTestActive ? t('stopTestYolo') : t('testYolo')}
-          </button>
-
-          <button
-            onClick={() => onTogglePump(!pumpActive)}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all duration-150 ${
-              pumpActive
-                ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-900/40'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-            }`}
-          >
-            <Power className="w-3.5 h-3.5" />
-            {pumpActive ? t('turnOffPump') : t('turnOnPump')}
-          </button>
-
-          <a
-            href={rawUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-xs font-bold rounded-lg flex items-center gap-1.5 btn-hover"
-          >
-            🔗 {t('rawStream')}
-          </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <Btn kind={cameraOnline ? 'default' : 'primary'} busy={restarting} onClick={handleStartOrRestart} disabled={isBusy}>
+            {restarting ? t('loading') : cameraOnline ? t('restartCamera') : t('startCamera')}
+          </Btn>
+          {cameraOnline && <Btn busy={stopping} onClick={handleStop} disabled={isBusy}>{t('turnOffCamera')}</Btn>}
         </div>
       </div>
 
-      <div className="relative aspect-video bg-slate-900 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
-        {restarting ? (
-          <div className="text-center p-6 space-y-3">
-            <Loader2 className="w-10 h-10 text-blue-400 mx-auto animate-spin" />
-            <p className="text-sm font-semibold text-slate-200">{t('loading')}</p>
-          </div>
-        ) : stopping ? (
-          <div className="text-center p-6 space-y-3">
-            <Loader2 className="w-10 h-10 text-red-400 mx-auto animate-spin" />
-            <p className="text-sm font-semibold text-slate-200">{t('loading')}</p>
-          </div>
-        ) : !streamError ? (
-          <img
-            key={streamKey}
-            src={liveUrl}
-            onError={() => {
-              if (!restarting && !stopping) setStreamError(true);
-            }}
-            className="w-full h-full object-contain"
-          />
-        ) : (
-          <div className="text-center p-6 space-y-2">
-            <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto animate-bounce" />
-            <p className="text-sm font-semibold text-slate-300">
-              {cameraOnline ? t('reconnecting') : t('cameraOffline')}
-            </p>
-          </div>
-        )}
-
-        {isFresh && badge && !isBusy && (
-          <div className={`absolute top-3 left-3 backdrop-blur border px-3 py-2 rounded-lg flex items-center gap-2 shadow-lg ${badge.bg}`}>
-            <span className={`w-2.5 h-2.5 rounded-full ${badge.dot} animate-ping`} />
-            <div>
-              <p className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold">{t('liveDetection')}:</p>
-              <p className="text-xs font-bold">{badge.label}</p>
-            </div>
-          </div>
-        )}
+      <div className="mt-4" style={{ borderTop: '1px solid var(--line)' }}>
+        <Row
+          icon={Wind}
+          title={t('pumpTitle')}
+          info={t('pumpText')}
+          state={<State tone={pumpActive ? 'ok' : 'off'}>{pumpActive ? t('onWord') : t('offWord')}</State>}
+        >
+          <Btn disabled={!armReady} tip={!armReady ? t('needArm') : null} onClick={() => onTogglePump(!pumpActive)}>{pumpActive ? t('turnOffPump') : t('turnOnPump')}</Btn>
+        </Row>
       </div>
-
-      <div className="p-3.5 bg-slate-800/60 rounded-xl border border-slate-700/50 flex flex-wrap items-center justify-between text-sm gap-2">
-        <span className="text-slate-400 font-medium">{t('currentClass')}:</span>
-        
-        {restarting ? (
-          <span className="font-bold text-blue-400 flex items-center gap-1.5 bg-blue-950/40 px-3 py-1 rounded-lg border border-blue-500/30">
-            <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
-            {t('loading')}...
-          </span>
-        ) : stopping ? (
-          <span className="font-bold text-red-400 flex items-center gap-1.5 bg-red-950/40 px-3 py-1 rounded-lg border border-red-500/30">
-            <Loader2 className="w-4 h-4 text-red-400 animate-spin" />
-            {t('loading')}...
-          </span>
-        ) : isFresh && badge ? (
-          <span className="font-bold text-emerald-400 flex items-center gap-1.5 bg-emerald-950/40 px-3 py-1 rounded-lg border border-emerald-500/30">
-            <CheckCircle className="w-4 h-4 text-emerald-400" />
-            {badge.label}
-          </span>
-        ) : yoloTestActive ? (
-          <span className="font-bold text-amber-400 flex items-center gap-1.5 bg-amber-950/40 px-3 py-1 rounded-lg border border-amber-500/30 animate-pulse">
-            <Search className="w-4 h-4 text-amber-400 animate-spin" />
-            {t('noTinDetected')}
-          </span>
-        ) : (
-          <span className="text-slate-500 italic flex items-center gap-1">
-            <XCircle className="w-4 h-4 text-slate-600" />
-            {t('awaitingScan')}
-          </span>
-        )}
-      </div>
-    </div>
+    </Panel>
   );
 }

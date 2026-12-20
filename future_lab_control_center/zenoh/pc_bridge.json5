@@ -1,0 +1,38 @@
+// Ponte Zenoh do PC <-> TurtleBot 4.
+//
+// O ROS 2 do PC (CycloneDDS, dominio 0) fica restrito a loopback. Todo o
+// trafego com o robo passa por esta ponte, por TCP, ate a porta 7447 da
+// Raspberry Pi. Multicast no Wi-Fi nao e' necessario.
+//
+// Semantica: "publishers"/"service_servers"/"action_servers" = o que EXISTE no
+// PC e fica visivel no robo; "subscribers"/"*_clients" = o que o PC consome.
+{
+  plugins: {
+    ros2dds: {
+      nodename: "zenoh_bridge_pc",
+      domain: 0,
+      allow: {
+        // So comandos de velocidade saem do PC. /tf do AMCL e topicos do Nav2
+        // ficam no PC e nao ocupam o Wi-Fi.
+        publishers: ["/cmd_vel", "/cmd_vel_unstamped"],
+        subscribers: [
+          "/scan", "/odom", "/battery_state", "/dock_status", "/tf", "/tf_static",
+          "/imu", "/joint_states", "/robot_description", "/hazard_detection",
+          "/oakd/rgb/preview/image_raw/compressed", "/oakd/rgb/preview/camera_info", "/diagnostics", "/diagnostics_agg",
+        ],
+        service_servers: [],
+        service_clients: ["/oakd/.*"],
+        action_servers: [],
+        action_clients: ["/dock", "/undock"],
+      },
+      queries_timeout: {
+        default: 5.0,
+        // /dock pode levar mais de um minuto; sem isto o resultado se perde.
+        actions: { send_goal: 5.0, cancel_goal: 5.0, get_result: ["/dock=180.0", "/undock=60.0"] },
+      },
+    },
+  },
+  mode: "client",
+  // O endereco do robo vem de TURTLEBOT_IP, via "-e" no docker-compose.yml.
+  scouting: { multicast: { enabled: false } },
+}

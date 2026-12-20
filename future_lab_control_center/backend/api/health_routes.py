@@ -8,9 +8,13 @@ import subprocess
 import urllib.request
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
-from backend.config.settings import get_settings
+from backend.config.settings import get_settings, is_jetson_nano
+from backend.restart_tracker import RestartTracker
 
 router = APIRouter(prefix="/api/v1/health", tags=["Health Check"])
+
+# Os programas do Jetson sobem em poucos segundos depois do comando.
+arm_restart = RestartTracker(settle_sec=4, timeout_sec=60)
 
 _rviz_launch_lock = threading.Lock()
 _rviz_launch_state = {
@@ -73,7 +77,7 @@ def get_health_status():
     
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=4) as executor:
-        f_nano = executor.submit(ping_host, settings.JETSON_NANO_IP, 1)
+        f_nano = executor.submit(is_jetson_nano, settings.JETSON_NANO_IP)
         f_stream = executor.submit(check_http_stream, settings.CAMERA_STREAM_URL, 0.5)
         f_tb = executor.submit(ping_host, settings.TURTLEBOT_IP, 1)
         f_host = executor.submit(ping_host, settings.HOST_PC_IP, 1)
@@ -176,6 +180,8 @@ def stop_camera_stream():
 @router.post("/restart_nano_hardware")
 def restart_nano_hardware():
     """Reinicia a ponte de comunicação de hardware (mycobot_hw), trava juntas pra não cair, desliga bomba e câmera, e reinicia o sistema."""
+    if not arm_restart.begin():
+        raise HTTPException(status_code=409, detail="O braço já está reiniciando. Aguarde.")
     # 0. Interrompe processos ativos, trava servos para o braço não cair, desliga bomba e limpa YOLO
     try:
         from backend.api.cell_routes import _reset_cell_panic_lock, cell_state
@@ -216,14 +222,19 @@ def restart_nano_hardware():
             print(f"[INFO] Reiniciando ponte de hardware na Jetson Nano ({nano_ip}) via SSH (start_bridge.sh)...")
             ssh_flags = "-o ConnectTimeout=4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
             kill_cmd = f"sshpass -p '{nano_pass}' ssh {ssh_flags} {nano_user}@{nano_ip} 'echo \"{nano_pass}\" | sudo -S fuser -k /dev/ttyTHS1 2>/dev/null || true; pkill -9 -f mycobot_bridge 2>/dev/null || true; fuser -k 8088/tcp 2>/dev/null || true; truncate -s 0 /tmp/bridge.log'"
-            subprocess.run(kill_cmd, shell=True, timeout=6)
+            subprocess.run(kill_cmd, shell=True, timeout=12)
             time.sleep(2.5)
 
             launch_cmd = f"sshpass -p '{nano_pass}' ssh {ssh_flags} {nano_user}@{nano_ip} 'bash -c \"nohup bash ~/start_bridge.sh >/tmp/bridge.log 2>&1 </dev/null &\" </dev/null >/dev/null 2>/dev/null'"
-            subprocess.run(launch_cmd, shell=True, timeout=8)
+            launched = subprocess.run(launch_cmd, shell=True, timeout=12)
+            if launched.returncode != 0:
+                raise RuntimeError(f"ssh terminou com código {launched.returncode}")
+            arm_restart.sent()
             print(f"[INFO] Ponte de hardware (start_bridge.sh) relançada na Jetson Nano ({nano_ip}) com sucesso!")
         except Exception as e:
-            print(f"[WARN] Erro durante reinicialização de hardware do Nano: {e}")
+            # A mensagem do subprocess traria o comando com a senha: registra só o tipo.
+            arm_restart.fail("Não foi possível enviar o comando ao Jetson.")
+            print(f"[WARN] Erro durante reinicialização de hardware do Nano: {type(e).__name__}")
 
         # 2. Auto-inicia também a câmera se o script existir
         try:

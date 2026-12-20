@@ -7,10 +7,12 @@ import signal
 import threading
 import subprocess
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from backend.config.ros_env import JAZZY_ENV_CMD
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
-from backend.ros2_nodes.cobot_node import get_cobot_node, REQUIRED_POSES
+from backend.ros2_nodes.cobot_node import get_cobot_node, get_poses_file, REQUIRED_POSES
+from backend.pose_backups import PoseBackups, with_timezone
 
 router = APIRouter(prefix="/api/v1/cobot", tags=["Cobot Control"])
 
@@ -43,6 +45,17 @@ def stop_yolo_test_process():
 
 _yolo_log_file = None
 
+# Lido pelo cam_yolo_test.py enquanto roda: muda a certeza mínima sem reiniciar o processo.
+YOLO_CONF_FILE = "/tmp/yolo_conf"
+
+def write_yolo_conf(conf: float) -> None:
+    try:
+        with open(f"{YOLO_CONF_FILE}.tmp", "w") as f:
+            f.write(f"{conf:.3f}")
+        os.replace(f"{YOLO_CONF_FILE}.tmp", YOLO_CONF_FILE)
+    except OSError as e:
+        print(f"[WARN] Não foi possível atualizar a confiança do YOLO: {e}")
+
 def start_yolo_test_process(conf: float = 0.60, headless: bool = True) -> bool:
     """Dispara o processo cam_yolo_test.py em background enviando o log para /tmp/yolo_test.log."""
     global yolo_process, yolo_test_active, _yolo_log_file
@@ -72,6 +85,7 @@ def start_yolo_test_process(conf: float = 0.60, headless: bool = True) -> bool:
             from backend.config.settings import get_settings
             stream_url = get_settings().CAMERA_STREAM_URL
             inf_conf = max(0.10, min(0.99, float(conf)))
+            write_yolo_conf(inf_conf)
             gui_arg = "" if not headless else "--headless"
             if not headless:
                 subprocess.run(
@@ -80,12 +94,10 @@ def start_yolo_test_process(conf: float = 0.60, headless: bool = True) -> bool:
                     timeout=3,
                 )
             shell_cmd = (
-                "source /opt/ros/jazzy/setup.bash && "
-                "export ROS_DOMAIN_ID=0 && "
-                "export RMW_IMPLEMENTATION=rmw_fastrtps_cpp && "
+                f"{JAZZY_ENV_CMD} && "
                 "export DISPLAY=${DISPLAY:-:0} && "
                 f"python3 -u {target_script} {gui_arg} "
-                f"--conf {inf_conf} --url {stream_url}"
+                f"--conf {inf_conf} --conf-file {YOLO_CONF_FILE} --url {stream_url}"
             )
             yolo_process = subprocess.Popen(
                 ["bash", "-c", shell_cmd],
@@ -169,6 +181,7 @@ def get_poses_status():
         
     return {
         "last_saved": saved_at,
+        "last_saved_iso": with_timezone(poses_map.get("_last_saved")),
         "has_backup": node.has_backup_poses(),
         "required_poses": REQUIRED_POSES,
         "playback_status": playback_control.get("status", "idle"),
@@ -227,6 +240,17 @@ def get_yolo_test_status():
     """Retorna se o teste isolado do YOLO está ativo (verifica se o processo está vivo)."""
     alive = is_yolo_process_alive()
     return {"yolo_test_active": alive}
+
+@router.get("/detection")
+def get_detection():
+    """Caixa da lata de maior confiança, para desenhar sobre o vídeo."""
+    from backend.api.cell_routes import cell_state
+    active = is_yolo_process_alive()
+    return {
+        "active": active,
+        "yolo_conf": cell_state.get("yolo_conf"),
+        "detection": get_cobot_node().get_yolo_box() if active else None,
+    }
 
 @router.post("/teach/release")
 def release_servos():
@@ -303,7 +327,13 @@ def save_recorded_poses():
 @router.delete("/teach/clear")
 def clear_recorded_poses():
     """Cria um backup (.yaml.bak) das últimas poses salvas antes de zerar a calibragem ativa."""
+    _require_arm_free()
     node = get_cobot_node()
+    node.load_poses()
+    try:
+        _pose_backups().keep_current(node.poses)
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Nada foi apagado: não foi possível guardar a cópia ({e}).")
     ok = node.clear_poses()
     if not ok:
         raise HTTPException(status_code=500, detail="Falha ao apagar arquivo de poses.")
@@ -320,6 +350,68 @@ def restore_recorded_poses():
     if not ok:
         raise HTTPException(status_code=500, detail="Falha ao restaurar o backup de calibragem.")
     return {"status": "success", "message": "Última calibragem restaurada com sucesso!"}
+
+class BackupNameSchema(BaseModel):
+    name: str
+
+def _pose_backups() -> PoseBackups:
+    return PoseBackups(get_poses_file())
+
+def _require_arm_free():
+    from backend.api.cell_routes import cell_state, is_cycle_alive
+    if cell_state.get("auto_running") or is_cycle_alive() or playback_control["status"] != "idle":
+        raise HTTPException(status_code=409, detail="O braço está em uso. Espere terminar para trocar as posições.")
+
+def _backup_call(action):
+    try:
+        return action()
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Esta cópia não existe mais.")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Falha ao acessar as cópias: {e}")
+
+@router.get("/pose_backups")
+def list_pose_backups():
+    """Cópias das posições, da mais nova para a mais antiga, com o que muda em relação às atuais."""
+    node = get_cobot_node()
+    node.load_poses()
+    return {"backups": _backup_call(lambda: _pose_backups().list(node.poses))}
+
+@router.post("/pose_backups")
+def create_pose_backup(payload: BackupNameSchema):
+    """Guarda as posições atuais com um nome."""
+    node = get_cobot_node()
+    node.load_poses()
+    backup_id = _backup_call(lambda: _pose_backups().create(node.poses, payload.name))
+    return {"status": "success", "id": backup_id}
+
+@router.post("/pose_backups/{backup_id}/restore")
+def restore_pose_backup(backup_id: str):
+    """Passa a usar as posições da cópia. As atuais são guardadas antes. Não move o braço."""
+    _require_arm_free()
+    node = get_cobot_node()
+    node.load_poses()
+    backups = _pose_backups()
+    poses = _backup_call(lambda: backups.poses_of(backup_id))
+    _backup_call(lambda: backups.keep_current(node.poses))
+    with node.lock:
+        node.poses = dict(poses)
+    if not node.save_poses():
+        node.load_poses()
+        raise HTTPException(status_code=500, detail="Falha ao salvar arquivo de poses.")
+    return {"status": "success", "poses": sorted(poses)}
+
+@router.patch("/pose_backups/{backup_id}")
+def rename_pose_backup(backup_id: str, payload: BackupNameSchema):
+    _backup_call(lambda: _pose_backups().rename(backup_id, payload.name))
+    return {"status": "success"}
+
+@router.delete("/pose_backups/{backup_id}")
+def delete_pose_backup(backup_id: str):
+    _backup_call(lambda: _pose_backups().delete(backup_id))
+    return {"status": "success"}
 
 playback_control = {
     "status": "idle",   # "idle", "running", "paused"
@@ -426,3 +518,17 @@ def playback_trajectory():
         "playback_status": "running",
         "message": "Playback da trajetória iniciado com sucesso!"
     }
+
+@router.get("/logs")
+def get_arm_logs(source: str = "arm", lines: int = Query(60, ge=1, le=500)):
+    """Registros do braço: comandos e ciclos ("arm") ou reconhecimento de latas ("arm_vision")."""
+    if source == "arm":
+        from backend.experiment_audit import read_arm_events
+        return {"status": "success", "source": source, "logs": read_arm_events(lines)}
+    if source != "arm_vision":
+        raise HTTPException(status_code=404, detail="Registro desconhecido.")
+    try:
+        logs = Path("/tmp/yolo_test.log").read_text(errors="replace").splitlines()[-lines:]
+    except OSError:
+        logs = []
+    return {"status": "success", "source": source, "logs": logs}

@@ -35,7 +35,7 @@ COPY . /app/backend
 
 ENV PYTHONPATH=/app:/opt/ros/jazzy/lib/python3.12/site-packages
 ENV ROS_DOMAIN_ID=42
-ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
 EXPOSE 8000
 

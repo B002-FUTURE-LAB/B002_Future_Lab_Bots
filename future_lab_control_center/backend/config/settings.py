@@ -70,6 +70,18 @@ import time
 _cached_active_ip = None
 _last_ip_check_time = 0
 
+def is_jetson_nano(ip: str, timeout: float = 0.5) -> bool:
+    """Exige um serviço da Jetson (ponte :8088 ou SSH). Ping não basta: outro
+    aparelho da rede pode ter recebido o mesmo IP."""
+    for port in (8088, 22):
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def resolve_active_nano_ip() -> str:
     """Detecta automaticamente qual IP da Jetson Nano está respondendo na rede (Wi-Fi 192.168.0.62 ou Cabo 192.168.0.250)."""
     global _cached_active_ip, _last_ip_check_time
@@ -86,17 +98,7 @@ def resolve_active_nano_ip() -> str:
             seen.add(ip)
             ordered_candidates.append(ip)
 
-    import subprocess
-    active_found = None
-    for candidate_ip in ordered_candidates:
-        try:
-            cmd = ["ping", "-c", "1", "-W", "1", candidate_ip]
-            res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if res.returncode == 0:
-                active_found = candidate_ip
-                break
-        except Exception:
-            pass
+    active_found = next((ip for ip in ordered_candidates if is_jetson_nano(ip)), None)
 
     _cached_active_ip = active_found or env_ip
     _last_ip_check_time = now
@@ -122,7 +124,7 @@ def resolve_active_turtlebot_ip() -> str:
 @dataclass
 class Settings:
     ROS_DOMAIN_ID: int = int(os.getenv("ROS_DOMAIN_ID", 0))
-    RMW_IMPLEMENTATION: str = os.getenv("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp")
+    RMW_IMPLEMENTATION: str = os.getenv("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp")
     
     # 2. Endereços IP dos Robôs e Dispositivos na Rede
     HOST_PC_IP: str = os.getenv("HOST_PC_IP", "192.168.0.204")

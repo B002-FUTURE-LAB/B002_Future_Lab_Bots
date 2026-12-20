@@ -1,7 +1,19 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, CheckCircle, Info, X, AlertOctagon, RefreshCw } from 'lucide-react';
+import { X } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import { stripEmoji } from '../utils/translations';
+
+const TONES = {
+  panic: { edge: 'var(--stop-hover)', title: 'toastPanic' },
+  error: { edge: 'var(--stop-hover)', title: 'toastError' },
+  warning: { edge: 'var(--warn)', title: 'toastWarning' },
+  success: { edge: 'var(--ok)', title: 'toastSuccess' },
+  info: { edge: 'var(--accent)', title: 'toastInfo' }
+};
 
 export default function NotificationToast({ notification, onClose }) {
+  const { t } = useLanguage();
+
   useEffect(() => {
     if (notification) {
       const timer = setTimeout(() => {
@@ -13,47 +25,20 @@ export default function NotificationToast({ notification, onClose }) {
 
   if (!notification) return null;
 
-  const isPanic = notification.type === 'panic';
-  const isError = notification.type === 'error';
-  const isWarning = notification.type === 'warning';
-  const isSuccess = notification.type === 'success';
-
-  let bgColor = 'bg-slate-800 border-slate-700 text-slate-200';
-  let Icon = Info;
-
-  if (isPanic) {
-    bgColor = 'bg-red-950/95 border-red-500 text-red-100 shadow-2xl shadow-red-950 animate-pulse';
-    Icon = AlertOctagon;
-  } else if (isError) {
-    bgColor = 'bg-red-900/90 border-red-500 text-red-100 shadow-lg';
-    Icon = AlertTriangle;
-  } else if (isWarning) {
-    bgColor = 'bg-amber-950/95 border-amber-500/80 text-amber-200 shadow-lg';
-    Icon = AlertTriangle;
-  } else if (isSuccess) {
-    bgColor = 'bg-emerald-950/95 border-emerald-500/80 text-emerald-200 shadow-lg';
-    Icon = CheckCircle;
-  }
+  const tone = TONES[notification.type] || TONES.info;
 
   return (
-    <div className={`fixed top-4 right-4 left-4 md:left-auto md:max-w-xl z-50 p-4 rounded-xl border backdrop-blur-md flex items-start gap-3 transition-all duration-300 ${bgColor}`}>
-      <Icon className={`w-6 h-6 flex-shrink-0 mt-0.5 ${isPanic || isError ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-emerald-400'}`} />
-      
-      <div className="flex-1 text-sm space-y-1">
-        <h4 className="font-bold text-sm tracking-wide">
-          {notification.title || (isPanic ? '🚨 PÂNICO ATIVADO' : isError ? '❌ ERRO DE OPERAÇÃO' : isWarning ? '⚠️ ATENÇÃO / POSES PENDENTES' : '✅ OPERAÇÃO CONCLUÍDA')}
-        </h4>
-        <p className="text-xs leading-relaxed opacity-95">
-          {notification.message}
-        </p>
+    <div
+      role="status"
+      className="panel fixed bottom-4 right-4 left-4 md:left-auto md:w-[500px] z-50 p-5 flex items-start gap-3"
+      style={{ background: 'var(--inset)', boxShadow: `inset 0 0 0 2px ${tone.edge}, 0 12px 32px rgba(0,0,0,.5)` }}
+    >
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold">{stripEmoji(notification.title) || t(tone.title)}</p>
+        <p className="small muted break-words">{stripEmoji(notification.message)}</p>
       </div>
-
-      <button
-        onClick={onClose}
-        className="p-1 hover:bg-white/10 rounded-lg text-slate-300 transition-colors"
-        title="Fechar Notificação"
-      >
-        <X className="w-4 h-4" />
+      <button type="button" onClick={onClose} className="p-1" aria-label={t('closeNotification')} title={t('closeNotification')}>
+        <X className="w-6 h-6" />
       </button>
     </div>
   );

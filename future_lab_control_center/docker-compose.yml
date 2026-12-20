@@ -1,6 +1,21 @@
 version: '3.8'
 
 services:
+  # Par da ponte zenoh_rasp que roda na Raspberry Pi do TurtleBot 4.
+  zenoh:
+    image: eclipse/zenoh-bridge-ros2dds@sha256:0183b7e83790a8c57a069743776c2d913041760eb19e64d8cc4fbf7374269034 # v1.10.2
+    container_name: future_lab_zenoh
+    network_mode: "host"
+    init: true
+    environment:
+      - ROS_DISTRO=jazzy
+      - CYCLONEDDS_URI=file:///cfg/cyclonedds_loopback.xml
+    volumes:
+      - ./zenoh/pc_bridge.json5:/cfg/pc_bridge.json5:ro
+      - ../turtlebot4_jazzy/config/cyclonedds_loopback.xml:/cfg/cyclonedds_loopback.xml:ro
+    command: ["-c", "/cfg/pc_bridge.json5", "-e", "tcp/${TURTLEBOT_IP:-192.168.0.129}:7447"]
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -24,9 +39,8 @@ services:
       - LIBGL_ALWAYS_SOFTWARE=1
       - QT_X11_NO_MITSHM=1
       - ROS_DOMAIN_ID=0
-      - RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-      - ROS_SUPER_CLIENT=True
-      - ROS_DISCOVERY_SERVER=192.168.0.129:11811;
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - CYCLONEDDS_URI=file:///home/future-lab/B002_Future_Lab_Bots/turtlebot4_jazzy/config/cyclonedds_loopback.xml
     env_file:
       - .env
     restart: unless-stopped

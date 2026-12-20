@@ -236,6 +236,18 @@ class CobotNode(BaseNode):
             pass
         return self.last_yolo_msg if (self.last_yolo_msg and (time.time() - self.last_yolo_msg.get("timestamp", 0)) < 5.0) else None
 
+    def get_yolo_box(self, max_age_sec: float = 1.0) -> Optional[dict]:
+        """Lata de maior confiança com a caixa em pixels, gravada pelo reconhecimento a cada quadro."""
+        try:
+            import json
+            with open("/tmp/last_yolo_detection.json", "r") as f:
+                data = json.load(f)
+            if data.get("box") and (time.time() - float(data.get("timestamp", 0))) < max_age_sec:
+                return data
+        except (OSError, ValueError, AttributeError):
+            pass
+        return None
+
     def _tb4_pickup_cb(self, msg):
         if msg and msg.data:
             print("[INFO] Sinal /turtlebot_at_pickup RECEBIDO! TurtleBot 4 está no Ponto de Coleta.")

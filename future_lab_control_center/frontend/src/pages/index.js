@@ -1,31 +1,82 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { send } from '../utils/api';
 import NetworkStatusHeader from '../components/NetworkStatusHeader';
-import CellControlPanel from '../components/CellControlPanel';
+import CellControlPanel, { isCellCycleRunning } from '../components/CellControlPanel';
 import CameraVisionPanel from '../components/CameraVisionPanel';
-import TeachModePanel from '../components/TeachModePanel';
-import TurtleBotDashboardTab from '../components/TurtleBotDashboardTab';
+import TeachModePanel, { poseName } from '../components/TeachModePanel';
+import TurtleBotDashboardTab, { readRobot, robotOnMap } from '../components/TurtleBotDashboardTab';
+import HomePanel from '../components/HomePanel';
 import NotificationToast from '../components/NotificationToast';
 import PanicOverlayModal from '../components/PanicOverlayModal';
-import RebootOverlayModal from '../components/RebootOverlayModal';
+import DeliveryPanel from '../components/DeliveryPanel';
+import DiagnosticsPanel from '../components/DiagnosticsPanel';
+import PoseBackupsModal from '../components/PoseBackupsModal';
+import { readConnections, RestartDialog } from '../components/connection';
 import InterruptOverlayModal from '../components/InterruptOverlayModal';
-import { Bot, Cpu } from 'lucide-react';
+import { Activity, Bot, Gamepad2, GraduationCap, Home, Link2, Lock, Map, SlidersHorizontal, Truck, XOctagon } from 'lucide-react';
+import { Btn } from '../components/ui';
 import { useLanguage } from '../context/LanguageContext';
+
+// Menu lateral: cada tela reúne uma tarefa.
+const MENU = [
+  { views: [['home', 'viewHome', Home]] },
+  {
+    group: 'tabTurtleBotControl',
+    views: [
+      ['tb-drive', 'viewTbDrive', Gamepad2],
+      ['tb-navigate', 'viewTbNavigate', Map],
+      ['tb-missions', 'viewTbMissions', Truck]
+    ]
+  },
+  {
+    group: 'tabCellControl',
+    views: [
+      ['arm-operate', 'viewArmOperate', Bot],
+      ['arm-teach', 'viewArmTeach', GraduationCap],
+      ['arm-settings', 'viewArmSettings', SlidersHorizontal]
+    ]
+  },
+  { group: 'groupBoth', views: [['delivery', 'integratedRealTitle', Link2]] },
+  { group: 'groupHelp', views: [['tb-diagnose', 'viewTbDiagnose', Activity]] }
+];
+const VIEWS = MENU.flatMap((g) => g.views);
 
 export default function Dashboard() {
   const { lang, t, tb } = useLanguage();
-  const [activeTab, setActiveTab] = useState('cobot'); // 'cobot' | 'turtlebot'
+  const [view, setView] = useState('home'); // uma das chaves de VIEWS
   const [health, setHealth] = useState(null);
   const [cellStatus, setCellStatus] = useState(null);
   const [poses, setPoses] = useState(null);
   const [tbStatus, setTbStatus] = useState(null);
   const [tbNavReadiness, setTbNavReadiness] = useState(null);
   const [tbProcesses, setTbProcesses] = useState(null);
+  const [amclStatus, setAmclStatus] = useState(null);
+  const [navPoses, setNavPoses] = useState(null);
   const [notification, setNotification] = useState(null);
-  const [isRebooting, setIsRebooting] = useState(false);
+  const [serverOk, setServerOk] = useState(true);
+  const [dialog, setDialog] = useState(null); // 'tb', 'arm' ou 'backups'
+  const [liveConf, setLiveConf] = useState(null); // certeza na barra enquanto alguém mexe nela
+  const fastBusy = useRef(false);
+  const misses = useRef(0);
 
   // Estados Otimistas para Resposta Instantânea (0ms) nos Botões
   const [optimisticPump, setOptimisticPump] = useState(null);
   const [optimisticYoloTest, setOptimisticYoloTest] = useState(null);
+
+  // A tela atual fica no endereço: recarregar ou voltar não perde o lugar.
+  useEffect(() => {
+    const sync = () => {
+      const id = window.location.hash.slice(1);
+      setView(VIEWS.some(([v]) => v === id) ? id : 'home');
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  const go = (id) => {
+    window.location.hash = id;
+    window.scrollTo(0, 0);
+  };
 
   const getApiBase = () => {
     if (typeof window !== 'undefined') {
@@ -36,7 +87,7 @@ export default function Dashboard() {
   };
 
   // Helper seguro para chamadas à API sem estourar erros de runtime unhandled
-  const safeApiCall = async (url, options = {}, warningTitle = '⚠️ OPERATION WARNING') => {
+  const safeApiCall = async (url, options = {}, warningTitle = t('toastWarning')) => {
     try {
       const res = await fetch(url, options);
       const data = await res.json().catch(() => ({}));
@@ -62,6 +113,9 @@ export default function Dashboard() {
   };
 
   const refreshFastStatus = async () => {
+    // Com um robô fora do ar a leitura demora mais que o intervalo: não empilha pedidos.
+    if (fastBusy.current) return;
+    fastBusy.current = true;
     const apiBase = getApiBase();
     try {
       const [hRes, cRes, pRes, tbRes] = await Promise.all([
@@ -71,6 +125,8 @@ export default function Dashboard() {
         fetch(`${apiBase}/turtlebot/status`).catch(() => null),
       ]);
 
+      misses.current = hRes || cRes || pRes || tbRes ? 0 : misses.current + 1;
+      setServerOk(misses.current < 2);
       if (hRes && hRes.ok) setHealth(await hRes.json());
       if (cRes && cRes.ok) {
         const cData = await cRes.json();
@@ -82,6 +138,22 @@ export default function Dashboard() {
       if (tbRes && tbRes.ok) setTbStatus(await tbRes.json());
     } catch (err) {
       console.error("Erro ao atualizar status rápido:", err);
+    } finally {
+      fastBusy.current = false;
+    }
+  };
+
+  const refreshPoses = async () => {
+    const apiBase = getApiBase();
+    try {
+      const [amclRes, posesRes] = await Promise.all([
+        fetch(`${apiBase}/turtlebot/amcl_status`).catch(() => null),
+        fetch(`${apiBase}/turtlebot/nav_poses`).catch(() => null)
+      ]);
+      if (amclRes && amclRes.ok) setAmclStatus(await amclRes.json());
+      if (posesRes && posesRes.ok) setNavPoses(await posesRes.json());
+    } catch (e) {
+      console.warn('Erro ao ler posições:', e);
     }
   };
 
@@ -113,9 +185,12 @@ export default function Dashboard() {
     refreshSlowStatus();
     const intervalFast = setInterval(refreshFastStatus, 2000);
     const intervalSlow = setInterval(refreshSlowStatus, 10000);
+    refreshPoses();
+    const intervalPoses = setInterval(refreshPoses, 2000);
     return () => {
       clearInterval(intervalFast);
       clearInterval(intervalSlow);
+      clearInterval(intervalPoses);
     };
   }, []);
 
@@ -133,15 +208,17 @@ export default function Dashboard() {
     refreshStatus();
   };
 
-  const handleAutoStart = async () => {
-    const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cell/auto/start`, { method: 'POST' });
+  const handleAutoStart = async (options) => {
+    await safeApiCall(`${getApiBase()}/cell/auto/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options)
+    }, t('autoTitle'));
     refreshStatus();
   };
 
-  const handleAutoStop = async () => {
-    const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cell/auto/stop`, { method: 'POST' });
+  const handleAutoFinish = async () => {
+    await safeApiCall(`${getApiBase()}/cell/auto/finish`, { method: 'POST' }, t('autoTitle'));
     refreshStatus();
   };
 
@@ -156,23 +233,6 @@ export default function Dashboard() {
       setNotification({
         type: 'success',
         title: t('integratedRealStartedTitle'),
-        message: tb(data.message)
-      });
-    }
-    refreshStatus();
-  };
-
-  const handleStopIntegratedReal = async () => {
-    const apiBase = getApiBase();
-    const { ok, data } = await safeApiCall(
-      `${apiBase}/cell/integrated_real/stop`,
-      { method: 'POST' },
-      t('integratedRealStopTitle')
-    );
-    if (ok) {
-      setNotification({
-        type: 'warning',
-        title: t('integratedRealStopTitle'),
         message: tb(data.message)
       });
     }
@@ -198,7 +258,11 @@ export default function Dashboard() {
 
   const handleManualStartScan = async () => {
     const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cell/manual/start_scan`, { method: 'POST' }, t('manualMoveScanTitle'));
+    await safeApiCall(`${apiBase}/cell/manual/start_scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ with_turtlebot: false })
+    }, t('manualMoveScanTitle'));
     refreshStatus();
   };
 
@@ -211,12 +275,6 @@ export default function Dashboard() {
   const handleManualAuthorizePlace = async () => {
     const apiBase = getApiBase();
     await safeApiCall(`${apiBase}/cell/manual/authorize_place`, { method: 'POST' });
-    refreshStatus();
-  };
-
-  const handleInterrupt = async () => {
-    const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cell/interrupt`, { method: 'POST' });
     refreshStatus();
   };
 
@@ -236,22 +294,20 @@ export default function Dashboard() {
     refreshStatus();
   };
 
-  const handlePanicStop = async () => {
-    const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cell/panic`, { method: 'POST' });
-    refreshStatus();
-  };
-
   const handleResetPanic = async () => {
     const apiBase = getApiBase();
     await safeApiCall(`${apiBase}/cell/reset_panic`, { method: 'POST' });
     refreshStatus();
   };
 
-  const handleRestartNanoHardware = async () => {
-    setIsRebooting(true);
-    const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/health/restart_nano_hardware`, { method: 'POST' }, t('restartingNanoTitleAlert'));
+  // O reinício do TurtleBot só responde quando o robô aceita o comando; o progresso vem do status.
+  const handleRestart = async (who) => {
+    setDialog(null);
+    const path = who === 'tb' ? 'turtlebot/robot/restart_bringup' : 'health/restart_nano_hardware';
+    const call = safeApiCall(`${getApiBase()}/${path}`, { method: 'POST' }, t(who === 'tb' ? 'restartTbBtn' : 'restartArmBtn'));
+    setTimeout(refreshFastStatus, 400);
+    await call;
+    refreshStatus();
   };
 
   const handleTogglePump = async () => {
@@ -308,28 +364,35 @@ export default function Dashboard() {
 
   const handleRecord = async (name) => {
     const apiBase = getApiBase();
-    const { ok, data } = await safeApiCall(`${apiBase}/cobot/teach/record/${name}`, { method: 'POST' }, `${t('recordPoseTitle')} ${name ? name.toUpperCase() : ''}`);
+    const { ok, data } = await safeApiCall(`${apiBase}/cobot/teach/record/${name}`, { method: 'POST' }, `${t('recordPoseTitle')}: ${poseName(t, name)}`);
     if (ok) {
       setNotification({
         type: 'success',
-        title: `${t('poseRecordedTitle')} '${name ? name.toUpperCase() : ''}'`,
+        title: `${t('poseRecordedTitle')}: ${poseName(t, name)}`,
         message: t('poseRecordedMsg')
       });
     }
     refreshStatus();
   };
 
-  const handleSave = async () => {
+  // Com nome, as posições salvas também viram uma cópia que dá para recuperar depois.
+  const handleSave = async (name) => {
     const apiBase = getApiBase();
     const { ok, data } = await safeApiCall(`${apiBase}/cobot/teach/save`, { method: 'POST' }, t('saveCalibrationTitle'));
+    let done = ok;
     if (ok) {
+      const copy = name ? await send('cobot/pose_backups', 'POST', { name }) : null;
+      done = !copy || copy.ok;
       setNotification({
-        type: 'success',
+        type: done ? 'success' : 'warning',
         title: t('calibrationSavedTitle'),
-        message: lang === 'en' ? t('calibrationSavedMsg') : (data.message || t('calibrationSavedMsg'))
+        message: !copy
+          ? (lang === 'en' ? t('calibrationSavedMsg') : (data.message || t('calibrationSavedMsg')))
+          : copy.ok ? `${t('savedAsMsg')} "${name}".` : `${t('savedNoNameMsg')} ${tb(copy.message) || t('connFailedMsg')}`
       });
     }
     refreshStatus();
+    return done;
   };
 
   const handlePlayback = async (filename) => {
@@ -355,28 +418,15 @@ export default function Dashboard() {
     await refreshStatus();
   };
 
-  const handleRestore = async () => {
-    const apiBase = getApiBase();
-    const { ok, data } = await safeApiCall(`${apiBase}/cobot/teach/restore`, { method: 'POST' }, t('restoreBackupTitle'));
-    if (ok) {
-      setNotification({
-        type: 'success',
-        title: t('backupRestoredTitle'),
-        message: lang === 'en' ? t('backupRestoredMsg') : (data?.message || t('backupRestoredMsg'))
-      });
-    }
-    await refreshStatus();
-  };
-
   const handleMovePose = async (name) => {
     const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cobot/move/${name}`, { method: 'POST' }, `${t('moveToPoseTitle')} ${name.toUpperCase()}`);
+    await safeApiCall(`${apiBase}/cobot/move/${name}`, { method: 'POST' }, `${t('moveToPoseTitle')}: ${poseName(t, name)}`);
     refreshStatus();
   };
 
   const handleMovePoseFail = async (name) => {
     const apiBase = getApiBase();
-    await safeApiCall(`${apiBase}/cobot/move/${name}`, { method: 'POST' }, `${t('moveToPoseTitle')} ${name.toUpperCase()}`);
+    await safeApiCall(`${apiBase}/cobot/move/${name}`, { method: 'POST' }, `${t('moveToPoseTitle')}: ${poseName(t, name)}`);
     refreshStatus();
   };
 
@@ -607,16 +657,14 @@ export default function Dashboard() {
     refreshStatus();
   };
 
-  const handleTbStopMission = async () => {
-    const apiBase = getApiBase();
-    const { ok, data } = await safeApiCall(`${apiBase}/turtlebot/stop_mission`, { method: 'POST' }, t('tbCancelMissionTitle'));
+  const handleStopMission = async () => {
+    const { ok, data } = await safeApiCall(`${getApiBase()}/turtlebot/stop`, { method: 'POST' }, t('stopMissionBtn'));
     if (ok) {
-      const isPartial = data?.status === 'partial' || data?.nav_goal_cancelada === false;
-      const firstAviso = (data?.avisos && data.avisos.length > 0) ? data.avisos[0] : '';
+      const stopped = data.status === 'success';
       setNotification({
-        type: isPartial ? 'error' : 'warning',
-        title: isPartial ? t('tbCancelUnconfirmedTitle') : t('tbCancelMissionStartedTitle'),
-        message: isPartial ? (tb(data?.message || firstAviso) || t('tbCancelUnconfirmedMsg')) : (lang === 'en' ? t('tbCancelMissionStartedMsg') : (data?.message || t('tbCancelMissionStartedMsg')))
+        type: stopped ? 'success' : 'error',
+        title: t(stopped ? 'tbStopped' : 'tbStopUnsure'),
+        message: t(!stopped ? 'tbStopUnsureMsg' : data.delivery_ended ? 'tbStoppedDelivery' : 'tbStoppedMsg')
       });
     }
     refreshStatus();
@@ -627,27 +675,12 @@ export default function Dashboard() {
     const { ok, data } = await safeApiCall(`${apiBase}/turtlebot/diagnose`, { method: 'GET' }, t('tbDiagnoseTitle'));
     if (ok) {
       setTbDiag(data);
-      const statusText = data.ping_ok ? (lang === 'pt' ? 'ONLINE' : 'ONLINE') : (lang === 'pt' ? 'SEM PING' : 'NO PING');
-      const topicsText = lang === 'pt' ? 'tópicos ROS 2 visíveis' : 'ROS 2 topics visible';
       setNotification({
-        type: 'success',
+        type: data.ping_ok ? 'success' : 'warning',
         title: t('tbDiagnoseStartedTitle'),
-        message: `IP 192.168.0.129: ${statusText}. ${data.topics_count} ${topicsText}!`
+        message: `${data.tb_ip}: ${data.ping_ok ? t('respondsPing') : t('noPing')}. ${data.topics_count} ${t('topicsFoundSuffix')}.`
       });
     }
-  };
-
-  const handleTbTriggerPatrol = async () => {
-    const apiBase = getApiBase();
-    const { ok, data } = await safeApiCall(`${apiBase}/turtlebot/trigger_patrol`, { method: 'POST' }, t('tbPatrolTitle'));
-    if (ok) {
-      setNotification({
-        type: 'success',
-        title: t('tbPatrolStartedTitle'),
-        message: lang === 'en' ? t('tbPatrolStartedMsg') : (data.message || t('tbPatrolStartedMsg'))
-      });
-    }
-    refreshStatus();
   };
 
   const handleTbLaunchIntegrated3D = async () => {
@@ -687,118 +720,166 @@ export default function Dashboard() {
   const currentPumpActive = optimisticPump !== null ? optimisticPump : Boolean(cellStatus?.pump_active);
   const currentYoloTestActive = optimisticYoloTest !== null ? optimisticYoloTest : Boolean(cellStatus?.yolo_test_active);
 
-  return (
-    <main className="min-h-screen p-4 md:p-8 max-w-7xl mx-auto space-y-6 relative">
-      {/* Modal Popup de Reboot e Inicialização Centralizada */}
-      <RebootOverlayModal
-        isRebooting={isRebooting}
-        onRebootComplete={() => {
-          setIsRebooting(false);
-          refreshStatus();
-        }}
-      />
+  const conns = readConnections({ serverOk, health, cellStatus, tbStatus });
+  const bothOn = conns.tb.state === 'ok' && conns.arm.state === 'ok';
 
-      {/* Modal Popup de Bloqueio de Pânico Absoluto */}
+  // Avisa quando um robô volta de um reinício pedido aqui.
+  const previous = useRef({});
+  useEffect(() => {
+    if (previous.current.tb === 'restarting' && conns.tb.state === 'ok') {
+      setNotification(tbStatus?.is_docked === false
+        ? { type: 'warning', title: t('tbBackTitle'), message: t('tbBackNotDocked') }
+        : { type: 'success', title: t('tbBackTitle'), message: t('tbBackMsg') });
+    }
+    if (previous.current.arm === 'restarting' && conns.arm.state === 'ok') {
+      setNotification({ type: 'success', title: t('armBackTitle'), message: t('armBackMsg') });
+    }
+    previous.current = { tb: conns.tb.state, arm: conns.arm.state };
+  }, [conns.tb.state, conns.arm.state]);
+
+  const cameraPanel = (
+    <CameraVisionPanel
+      streamUrl={health?.devices?.jetson_nano?.camera_stream_url}
+      cameraOnline={Boolean(health?.devices?.jetson_nano?.camera_stream_online)}
+      lastYolo={cellStatus?.last_yolo}
+      armReady={conns.arm.state === 'ok'}
+      yoloConf={cellStatus?.cell?.yolo_conf ?? 0.60}
+      onConfChange={setLiveConf}
+      pumpActive={currentPumpActive}
+      yoloTestActive={currentYoloTestActive}
+      onTogglePump={handleTogglePump}
+      onToggleYoloTest={handleToggleYoloTest}
+      onRestartCamera={handleRestartCamera}
+      onStopCamera={handleStopCamera}
+    />
+  );
+
+  const missionInfo = tbStatus?.mission;
+  const delivering = cellStatus?.cell?.integrated_real?.active === true || cellStatus?.cell?.handshake?.active === true;
+  // Sem saber se há missão, o botão continua disponível.
+  const missionUnknown = tbStatus == null || (tbProcesses?.mission_manager?.running === true && missionInfo?.known !== true);
+  const missionOn = delivering || missionInfo?.active === true || missionUnknown;
+  const showStopMission = missionOn || view === 'delivery' || (view.startsWith('tb-') && view !== 'tb-diagnose');
+
+  const robot = readRobot(tbStatus, tbNavReadiness, t);
+  const mapRobot = robotOnMap(robot, amclStatus, navPoses);
+  const diagnose = () => go('tb-diagnose');
+
+  return (
+    <div className="min-h-screen lg:flex">
+      {(dialog === 'tb' || dialog === 'arm') && (
+        <RestartDialog
+          who={dialog}
+          docked={robot.docked}
+          armBusy={isCellCycleRunning(cellStatus?.cell) || cellStatus?.cell?.auto_running === true}
+          onConfirm={() => handleRestart(dialog)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'backups' && (
+        <PoseBackupsModal
+          poseName={poseName}
+          canRestore={!isCellCycleRunning(cellStatus?.cell) && cellStatus?.cell?.auto_running !== true && (poses?.playback_status || 'idle') === 'idle'}
+          onClose={() => setDialog(null)}
+          onRestored={refreshStatus}
+        />
+      )}
       <PanicOverlayModal
         isLocked={Boolean(cellStatus?.cell?.panic_locked)}
         onResetPanic={handleResetPanic}
       />
-
-      {/* Modal Popup de Confirmação de Interrupção (SIM, ABORTAR / NÃO, CONTINUAR) */}
       <InterruptOverlayModal
-        isInterrupted={cellStatus?.cell?.status === 'interrupted_paused'}
+        isInterrupted={cellStatus?.cell?.paused ?? cellStatus?.cell?.status === 'interrupted_paused'}
         onConfirmInterrupt={handleConfirmInterrupt}
       />
-
-      {/* Toast de Notificação Dinâmica */}
       <NotificationToast
         notification={notification}
         onClose={() => setNotification(null)}
       />
 
-      {/* Topbar de Conectividade de Rede */}
-      <NetworkStatusHeader healthData={health} />
+      <aside className="lg:w-[264px] lg:flex-none lg:h-screen lg:sticky lg:top-0 lg:overflow-y-auto px-3 py-4 lg:py-3 flex flex-col gap-3" style={{ background: 'var(--side)' }}>
+        <div className="px-3.5">
+          <h1 className="text-2xl font-bold leading-tight">{t('systemTitle')}</h1>
+        </div>
+        <nav className="flex flex-col gap-2 lg:flex-1">
+          {MENU.map(({ group, views }) => (
+            <div key={views[0][0]}>
+              {group && <h2 className="small muted px-3.5 mb-1 hidden lg:block">{t(group)}</h2>}
+              <div className="flex flex-wrap lg:flex-col gap-1">
+                {views.map(([id, label, Icon]) => (
+                  <div key={id} className="lg:w-full">
+                    <button type="button" className="side-link" aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>
+                      <Icon className="w-6 h-6 flex-none" aria-hidden="true" />
+                      {t(label)}
+                      {id === 'delivery' && !bothOn && <Lock className="w-5 h-5 ml-auto flex-none" aria-label={t('lockedWord')} />}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+        <NetworkStatusHeader healthData={health} conns={conns} tbStatus={tbStatus} checks={tbNavReadiness?.checks} />
+      </aside>
 
-      {/* Barra de Navegação por Abas (Tab Bar Switcher) */}
-      <div className="flex items-center gap-3 p-1.5 bg-slate-900/80 rounded-2xl border border-slate-700/60 backdrop-blur-md">
-        <button
-          onClick={() => setActiveTab('cobot')}
-          className={`flex-1 py-3 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2.5 transition-all ${
-            activeTab === 'cobot'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/20 border border-blue-400/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-          }`}
-        >
-          <Cpu className="w-5 h-5" />
-          <span>🦾 {t('tabCellControl')}</span>
-        </button>
+      <main className="flex-1 min-w-0 px-4 md:px-8 pb-16">
+        <div className="sticky top-0 z-40 py-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-2" style={{ background: 'var(--bg)' }}>
+          <p className="text-[30px] font-bold leading-tight">{t(VIEWS.find(([id]) => id === view)[1])}</p>
+          {showStopMission && <Btn kind="stop" icon={XOctagon} disabled={!missionOn} onClick={handleStopMission} tip={t(missionOn ? 'stopMissionInfo' : 'noMissionToStop')}>{t('stopMissionBtn')}</Btn>}
+        </div>
 
-        <button
-          onClick={() => setActiveTab('turtlebot')}
-          className={`flex-1 py-3 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2.5 transition-all ${
-            activeTab === 'turtlebot'
-              ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/20 border border-purple-400/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-          }`}
-        >
-          <Bot className="w-5 h-5" />
-          <span>{t('tabTurtleBotControl')}</span>
-        </button>
-      </div>
+        {view === 'home' && (
+          <HomePanel
+            go={go}
+            robot={robot}
+            cellState={cellStatus?.cell}
+            conns={conns}
+            navLabel={robot.navLabel}
+            navPoses={navPoses}
+            mapRobot={mapRobot}
+          />
+        )}
 
-      {/* Conteúdo da Aba 1: Célula Robótica */}
-      <div className={activeTab === 'cobot' ? 'space-y-6 block' : 'hidden'}>
-        <CellControlPanel
+      {/* Todas as telas continuam montadas: trocar de tela não perde formulário nem registro. */}
+      {view === 'delivery' && (
+        <DeliveryPanel
+          go={go}
+          conns={conns}
           cellState={cellStatus?.cell}
-          tbNavReadiness={tbNavReadiness}
-          tbProcesses={tbProcesses}
-          tbStatus={tbStatus}
+          cameraOnline={Boolean(health?.devices?.jetson_nano?.camera_stream_online)}
+          readiness={tbNavReadiness}
+          processes={tbProcesses}
+          robot={robot}
+          navPoses={navPoses}
+          mapRobot={mapRobot}
+          camera={cameraPanel}
+          onStart={handleStartIntegratedReal}
+          turtleStreaming={tbStatus?.oakd_streaming === true}
+          onStartTurtleCamera={handleTbStartOakdCamera}
+          onConfirm={handleConfirmIntegratedDetection}
+          onRestart={setDialog}
+        />
+      )}
+
+      <div className={view.startsWith('arm-') ? '' : 'hidden'}>
+        <CellControlPanel
+          view={view}
+          aside={view === 'arm-operate' ? cameraPanel : null}
+          conn={conns.arm}
+          cellState={cellStatus?.cell}
+          minConf={liveConf ?? cellStatus?.cell?.yolo_conf ?? 0.60}
           onUpdateMode={handleUpdateMode}
           onAutoStart={handleAutoStart}
-          onAutoStop={handleAutoStop}
-          onStartIntegratedReal={handleStartIntegratedReal}
-          onStopIntegratedReal={handleStopIntegratedReal}
-          onConfirmIntegratedDetection={handleConfirmIntegratedDetection}
+          onAutoFinish={handleAutoFinish}
           onManualStartScan={handleManualStartScan}
           onManualAuthorizePick={handleManualAuthorizePick}
           onManualAuthorizePlace={handleManualAuthorizePlace}
-          onInterrupt={handleInterrupt}
-          onConfirmInterrupt={handleConfirmInterrupt}
           onEmergencyStop={handleEmergencyStop}
-          onPanicStop={handlePanicStop}
-          onRestartNanoHardware={handleRestartNanoHardware}
-          onTestHandshake={async (itemClass) => {
-            const apiBase = getApiBase();
-            const { ok, data } = await safeApiCall(`${apiBase}/cell/test_handshake`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ item_class: itemClass })
-            }, t('tbHandshakeTestTitle'));
-            if (ok) {
-              setNotification({
-                type: 'success',
-                title: t('tbHandshakeTestStartedTitle'),
-                message: lang === 'en' ? t('tbHandshakeTestStartedMsg') : (data.message || t('tbHandshakeTestStartedMsg'))
-              });
-            }
-            refreshStatus();
-          }}
+          onRestartArm={() => setDialog('arm')}
+          onDiagnose={diagnose}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <CameraVisionPanel
-            streamUrl={health?.devices?.jetson_nano?.camera_stream_url}
-            cameraOnline={Boolean(health?.devices?.jetson_nano?.camera_stream_online)}
-            lastYolo={cellStatus?.last_yolo}
-            yoloConfThreshold={cellStatus?.cell?.yolo_conf ?? 0.60}
-            pumpActive={currentPumpActive}
-            yoloTestActive={currentYoloTestActive}
-            onTogglePump={handleTogglePump}
-            onToggleYoloTest={handleToggleYoloTest}
-            onRestartCamera={handleRestartCamera}
-            onStopCamera={handleStopCamera}
-          />
-
+        <div className={view === 'arm-teach' ? '' : 'hidden'}>
           <TeachModePanel
             cellState={cellStatus?.cell}
             posesData={poses}
@@ -808,7 +889,10 @@ export default function Dashboard() {
             onSave={handleSave}
             onPlayback={handlePlayback}
             onClear={handleClear}
-            onRestore={handleRestore}
+            onOpenBackups={() => setDialog('backups')}
+            conn={conns.arm}
+            onRestart={() => setDialog('arm')}
+            onDiagnose={diagnose}
             onMovePose={handleMovePose}
             onMovePoseFail={handleMovePoseFail}
             onLaunchRviz={handleLaunchRviz}
@@ -816,14 +900,39 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Conteúdo da Aba 2: TurtleBot 4 (AMR) */}
-      <div className={activeTab === 'turtlebot' ? 'space-y-6 block' : 'hidden'}>
+      <DiagnosticsPanel
+        visible={view === 'tb-diagnose'}
+        go={go}
+        serverOk={serverOk}
+        conns={conns}
+        health={health}
+        tbStatus={tbStatus}
+        cellStatus={cellStatus}
+        poses={poses}
+        readiness={tbNavReadiness}
+        processes={tbProcesses}
+        amclStatus={amclStatus}
+        tbDiag={tbDiag}
+        onDiagnose={handleTbDiagnose}
+        onRestartDaemon={handleTbRestartDaemon}
+        onRestart={setDialog}
+        onOpenBackups={() => setDialog('backups')}
+        notify={setNotification}
+      />
+
+      <div className={view.startsWith('tb-') && view !== 'tb-diagnose' ? '' : 'hidden'}>
         <TurtleBotDashboardTab
+          view={view}
+          go={go}
+          robot={robot}
+          conn={conns.tb}
+          onRestart={() => setDialog('tb')}
+          navPoses={navPoses}
+          amclStatus={amclStatus}
+          refreshPoses={refreshPoses}
           tbStatus={tbStatus}
-          tbDiag={tbDiag}
           tbNavReadiness={tbNavReadiness}
           tbProcesses={tbProcesses}
-          onDiagnose={handleTbDiagnose}
           onDock={handleTbDock}
           onUndock={handleTbUndock}
           onLaunchLocalization={handleTbLaunchLocalization}
@@ -834,18 +943,16 @@ export default function Dashboard() {
           onMissionTestItemReleased={handleTbMissionTestItemReleased}
           onTriggerFailure={handleTbTriggerFailure}
           onTriggerRestock={handleTbTriggerRestock}
-          onTriggerPatrol={handleTbTriggerPatrol}
-          onStopMission={handleTbStopMission}
           onLaunchIntegrated3D={handleTbLaunchIntegrated3D}
           onTeleop={handleTbTeleop}
           onStartOakdCamera={handleTbStartOakdCamera}
-          onRestartDaemon={handleTbRestartDaemon}
           onStopLocalization={handleTbStopLocalization}
           onStopNav2={handleTbStopNav2}
           onStopViz={handleTbStopViz}
           onStopMissionManagerProcess={handleTbStopMissionManagerProcess}
         />
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

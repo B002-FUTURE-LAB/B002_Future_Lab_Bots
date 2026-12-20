@@ -51,13 +51,6 @@ set +u
 source /opt/ros/jazzy/setup.bash
 source "$PROJECT_ROOT/turtlebot4_jazzy/setup.bash"
 set -u
-export ROS_DOMAIN_ID=0
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="192.168.0.129:11811;"
-unset FASTDDS_BUILTIN_TRANSPORTS
-unset ROS_AUTOMATIC_DISCOVERY_RANGE
-
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 started_at_utc="$(date -u +%FT%TZ)"
 trial_id="trial_$(printf '%03d' "$run")_${condition}_rep$(printf '%02d' "$run")_${can_color}_${timestamp}"

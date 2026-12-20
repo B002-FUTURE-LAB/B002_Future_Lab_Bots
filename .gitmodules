@@ -9,4 +9,4 @@
 [submodule "cobot"]
 	path = cobot
 	url = https://github.com/B002-FUTURE-LAB/Cobot.git
-	branch = master
+	branch = featnew-yolo

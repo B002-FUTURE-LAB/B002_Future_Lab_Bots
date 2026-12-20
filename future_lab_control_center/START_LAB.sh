@@ -18,11 +18,6 @@ exec > >(tee -i "$LOG_FILE") 2>&1
 echo "============================================================"
 echo "  🚀 Future Lab Control Center — Modo: [${MODE^^}]"
 echo "  📅 Data: $(date)"
-export ROS_DOMAIN_ID=0
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-unset ROS_AUTOMATIC_DISCOVERY_RANGE
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="192.168.0.129:11811;"
 echo "  📄 Log: $LOG_FILE"
 echo "============================================================"
 
@@ -113,6 +108,14 @@ else
     fi
 fi
 
+# 6b. Agente de sinais de missao (:8101). Ele copia o ambiente ROS ao iniciar;
+# no reset precisa renascer para nao ficar com uma configuracao antiga.
+if [ "$MODE" == "reset" ]; then
+    systemctl --user restart future-lab-mission-signal || log_warn "Agente de sinais nao reiniciou."
+elif [ "$MODE" == "start" ]; then
+    systemctl --user start future-lab-mission-signal || log_warn "Agente de sinais nao iniciou."
+fi
+
 # 7. Aguarda Backend (:8000)
 log_info "Verificando backend FastAPI (:8000)..."
 BACKEND_OK=false
@@ -162,10 +165,13 @@ else
 fi
 
 # 10. Verificação do Jetson Nano
-if ping -c 1 -w 2 192.168.0.250 >/dev/null 2>&1; then
-    log_ok "Jetson Nano (192.168.0.250) acessível via Ping."
+# Ping nao basta: outro aparelho pode ter recebido o IP da Jetson.
+NANO_IP=$(sed -n 's/^JETSON_NANO_IP=//p' "$CONTROL_DIR/.env" | tail -1)
+NANO_IP=${NANO_IP:-192.168.0.62}
+if timeout 2 bash -c "</dev/tcp/$NANO_IP/22" 2>/dev/null; then
+    log_ok "Jetson Nano ($NANO_IP) acessível via SSH."
 else
-    log_warn "Jetson Nano (192.168.0.250) não responde ao Ping."
+    log_warn "Jetson Nano ($NANO_IP) não responde no SSH."
 fi
 
 # 11. Telemetria do Robô

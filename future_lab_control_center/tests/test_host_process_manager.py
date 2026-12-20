@@ -80,6 +80,20 @@ class ProcessManagerTest(unittest.TestCase):
             )
         )
 
+    def test_viz_is_only_the_panel_rviz(self):
+        spec = agent.LAUNCH_SPECS["viz"]
+        self.assertTrue(agent.RVIZ_LAUNCH.is_file())
+
+        def matches(argv, exe):
+            return agent._matches("viz", spec, argv, exe, " ".join(argv))
+
+        launch = ["/usr/bin/python3", "/opt/ros/jazzy/bin/ros2", "launch", str(agent.RVIZ_LAUNCH)]
+        rviz = "/opt/ros/jazzy/lib/rviz2/rviz2"
+        self.assertTrue(matches(launch, "/usr/bin/python3.12"))
+        self.assertTrue(matches([rviz, "--ros-args", "-r", "__node:=rviz2_turtlebot"], rviz))
+        self.assertFalse(matches([rviz, "--ros-args", "-r", "__node:=rviz2_cobot_tb4_3d"], rviz))
+        self.assertFalse(matches(["grep", "turtlebot_rviz.launch.py"], "/usr/bin/bash"))
+
     def test_custom_localization_launch_is_recognized(self):
         argv = [
             "/usr/bin/python3",

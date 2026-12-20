@@ -1,11 +1,10 @@
 import os
 import json
+import threading
 import time
-os.environ["ROS_DOMAIN_ID"] = "0"
-os.environ.pop("ROS_AUTOMATIC_DISCOVERY_RANGE", None)
-os.environ["RMW_IMPLEMENTATION"] = "rmw_fastrtps_cpp"
-os.environ["ROS_SUPER_CLIENT"] = "True"
-os.environ["ROS_DISCOVERY_SERVER"] = "192.168.0.129:11811;"
+from backend.config.ros_env import apply_ros_env
+
+apply_ros_env()  # antes de qualquer import de rclpy
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -85,6 +84,17 @@ def startup_event():
         stop_yolo_test_process()
     except Exception as e:
         print(f"[WARN] Erro ao limpar processo YOLO no startup: {e}")
+    threading.Thread(target=_watch_bridge, name="bridge-guard", daemon=True).start()
+
+def _watch_bridge():
+    """Limpa rotas repetidas da ponte do TurtleBot enquanto ele está parado."""
+    try:
+        from backend.api.turtlebot_routes import turtlebot_is_idle
+        from backend.bridge_guard import watch
+        from backend.ros2_nodes.turtlebot_node import get_turtlebot_node
+        watch(get_turtlebot_node(), turtlebot_is_idle)
+    except Exception as e:
+        print(f"[WARN] Vigia da ponte do TurtleBot não iniciou: {e}")
 
 @app.get("/")
 def read_root():

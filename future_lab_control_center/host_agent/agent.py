@@ -30,6 +30,7 @@ TOKEN_FILE = REPO_DIR / "future_lab_control_center" / ".agent_token"
 TB4_WS = REPO_DIR / "turtlebot4_jazzy"
 DOCKER_COMPOSE_FILE = REPO_DIR / "future_lab_control_center" / "docker-compose.yml"
 INITIAL_POSE_HELPER = REPO_DIR / "future_lab_control_center" / "host_agent" / "initial_pose_once.py"
+RVIZ_LAUNCH = REPO_DIR / "integration_cobot_tb4" / "launch" / "turtlebot_rviz.launch.py"
 MAP_TF_HELPER = REPO_DIR / "future_lab_control_center" / "host_agent" / "wait_for_map_tf.py"
 TRIGGER_SERVICE_HELPER = REPO_DIR / "future_lab_control_center" / "host_agent" / "trigger_service_once.py"
 
@@ -42,20 +43,27 @@ TRIGGER_SERVICES = {
 TRIGGER_SERVICE_LOCK = threading.Lock()
 
 JAZZY_ENV_CMD = (
-    "source /opt/ros/jazzy/setup.bash && "
+    # setup.bash define dominio, CycloneDDS em loopback e limpa o FastDDS antigo.
     f"source {TB4_WS}/setup.bash && "
-    "unset ROS_AUTOMATIC_DISCOVERY_RANGE && "
-    # O Discovery Server instalado no RPi usa a configuração dinâmica de
-    # ROS_DISCOVERY_SERVER. Não misturar um perfil XML alternativo aqui.
-    "unset FASTRTPS_DEFAULT_PROFILES_FILE && "
-    "export ROS_DOMAIN_ID=0 && "
-    "export RMW_IMPLEMENTATION=rmw_fastrtps_cpp && "
-    "export ROS_SUPER_CLIENT=True && "
-    "export ROS_DISCOVERY_SERVER='192.168.0.129:11811;' && "
     "export DISPLAY=:0 && "
     "export LIBGL_ALWAYS_SOFTWARE=1 && "
     "export QT_X11_NO_MITSHM=1"
 )
+
+
+def read_env_value(name: str, default: str) -> str:
+    """Lê uma chave não secreta do .env do control center."""
+    env_file = REPO_DIR / "future_lab_control_center" / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key == name and value.strip():
+                return value.strip().strip('"').strip("'")
+    return default
+
+
+TB4_IP = read_env_value("TURTLEBOT_IP", "192.168.0.129")
+NANO_IP = read_env_value("JETSON_NANO_IP", "192.168.0.62")
 
 
 def load_token() -> str:
@@ -130,11 +138,10 @@ LAUNCH_SPECS: Dict[str, LaunchSpec] = {
     ),
     "viz": LaunchSpec(
         command=(
-            f"{JAZZY_ENV_CMD} && exec ros2 launch turtlebot4_viz "
-            "view_navigation.launch.py use_sim_time:=false"
+            f"{JAZZY_ENV_CMD} && exec ros2 launch '{RVIZ_LAUNCH}'"
         ),
         log_path=Path("/tmp/nav2_viz.log"),
-        markers=("view_navigation.launch.py", "/rviz2/rviz2"),
+        markers=("turtlebot_rviz.launch.py", "/rviz2/rviz2"),
         needs_xhost=True,
     ),
     "mission_manager": LaunchSpec(
@@ -263,14 +270,14 @@ def _matches(target: str, spec: LaunchSpec, argv: list[str], executable: str, cm
         )
 
     if target == "viz":
-        if _is_ros2_launch(argv, "turtlebot4_viz", "view_navigation.launch.py"):
-            return True
+        if "launch" in argv and any(arg.endswith("/turtlebot_rviz.launch.py") for arg in argv):
+            return exe_name.startswith("python")
         if exe.endswith("/rviz2/rviz2"):
             # O MoveIt do Nano também executa rviz2 (inclusive de outra
-            # distribuição ROS). Ele não é a visualização do TurtleBot e não
-            # pode bloquear o lançamento de view_navigation.launch.py.
-            return "turtlebot4_viz" in cmdline or "navigation.rviz" in cmdline
-        return exe_name in {"bash", "sh"} and "ros2 launch turtlebot4_viz view_navigation.launch.py" in cmdline
+            # distribuição ROS), e "Ver em 3D" abre outra janela com a mesma
+            # cena. Nenhum dos dois pode bloquear este lançamento.
+            return "__node:=rviz2_turtlebot" in cmdline
+        return exe_name in {"bash", "sh"} and "exec ros2 launch" in cmdline and "turtlebot_rviz.launch.py" in cmdline
 
     if target == "mission_manager":
         if any(arg.endswith("/scripts/mission_manager.py") or arg == "scripts/mission_manager.py" for arg in argv):
@@ -647,6 +654,12 @@ def check_port_open(host: str, port: int, timeout: float = 1.5) -> bool:
         return False
 
 
+def user_service_active(unit: str) -> bool:
+    """Discovery Server FastDDS é UDP; conexão TCP nunca prova que ele vive."""
+    res = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit])
+    return res.returncode == 0
+
+
 def read_log_tail(log_path: Path, lines_count: int, max_bytes: int = 512 * 1024) -> list[str]:
     """Lê somente o fim do arquivo e nunca materializa um log inteiro na RAM."""
     lines_count = max(1, min(1000, int(lines_count)))
@@ -748,20 +761,21 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
             for item_id, name, container in (
                 (2, "Container Backend", "future_lab_backend"),
                 (3, "Container Frontend", "future_lab_frontend"),
+                (11, "Ponte Zenoh do PC", "future_lab_zenoh"),
             ):
                 res = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", container], capture_output=True, text=True)
                 items.append({"id": item_id, "name": name, "host": "PC Host", "ok": res.stdout.strip() == "true", "action": "restart_backend" if item_id == 2 else "none"})
             items.extend([
-                {"id": 4, "name": "Discovery Server Cobot (:11888)", "host": "PC Host", "ok": check_port_open("127.0.0.1", 11888), "action": "restart_cobot_discovery"},
+                {"id": 4, "name": "Discovery Server Cobot (:11888)", "host": "PC Host", "ok": user_service_active("future-lab-cobot-discovery"), "action": "restart_cobot_discovery"},
                 {"id": 5, "name": "Agente do Host (:8100)", "host": "PC Host", "ok": True, "action": "none"},
                 {"id": 6, "name": "Sessao Grafica X11 (:0)", "host": "PC Host", "ok": bool(os.environ.get("DISPLAY")), "action": "none"},
             ])
-            tb4_ping = subprocess.run(["ping", "-c", "1", "-w", "2", "192.168.0.129"], capture_output=True).returncode == 0
+            tb4_ping = subprocess.run(["ping", "-c", "1", "-w", "2", TB4_IP], capture_output=True).returncode == 0
             items.extend([
-                {"id": 7, "name": "TurtleBot 4 Service (RPi4)", "host": "192.168.0.129", "ok": tb4_ping, "action": "restart_tb4_bringup"},
-                {"id": 8, "name": "Discovery Server TB4 (:11811)", "host": "192.168.0.129", "ok": check_port_open("192.168.0.129", 11811), "action": "none"},
+                {"id": 7, "name": "TurtleBot 4 Service (RPi4)", "host": TB4_IP, "ok": tb4_ping, "action": "restart_tb4_bringup"},
+                {"id": 8, "name": "Ponte Zenoh TB4 (:7447)", "host": TB4_IP, "ok": check_port_open(TB4_IP, 7447), "action": "none"},
                 {"id": 9, "name": "Create 3 Base (usb0)", "host": "192.168.186.2", "ok": tb4_ping, "action": "none"},
-                {"id": 10, "name": "Jetson Nano Stream (:8080)", "host": "192.168.0.250", "ok": check_port_open("192.168.0.250", 8080), "action": "none"},
+                {"id": 10, "name": "Jetson Nano Stream (:8080)", "host": NANO_IP, "ok": check_port_open(NANO_IP, 8080), "action": "none"},
             ])
             self._send_json(items)
             return
@@ -855,31 +869,54 @@ class AgentRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/robot/restart_bringup":
-            res = subprocess.run(
+            # O systemctl so' volta quando tudo parou e subiu (medido: 94 s). Recusas
+            # aparecem em segundos; depois disso o pedido foi aceito e segue sozinho.
+            proc = subprocess.Popen(
                 [
-                    "ssh", "-o", "ConnectTimeout=5", "ubuntu@192.168.0.129",
-                    # discovery.service e turtlebot4.service são unidades
-                    # independentes. Reiniciar apenas o bringup preservava um
-                    # Discovery Server antigo e causava timeouts de actions e
-                    # lifecycle após muitos ciclos.
-                    "sudo -n systemctl restart discovery.service && "
+                    "ssh", "-o", "ConnectTimeout=5", f"ubuntu@{TB4_IP}",
                     "sudo -n systemctl restart turtlebot4.service",
                 ],
-                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
-                timeout=75,
             )
-            if res.returncode == 0:
-                self._send_json({"status": "success", "message": "Discovery Server e turtlebot4.service reiniciados no Raspberry Pi."})
+            try:
+                output, _ = proc.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                threading.Thread(target=proc.communicate, daemon=True).start()
+                self._send_json({"status": "accepted", "message": "Reinicio do TurtleBot em andamento."}, 202)
+                return
+            if proc.returncode == 0:
+                self._send_json({"status": "success", "message": "turtlebot4.service reiniciado no Raspberry Pi."})
             else:
-                self._send_json({"detail": res.stderr.strip() or res.stdout.strip()}, 500)
+                self._send_json({"detail": (output or "").strip() or "O TurtleBot recusou o reinicio."}, 500)
+            return
+
+        if path == "/robot/start_lidar":
+            try:
+                res = subprocess.run(
+                    [
+                        "ssh", "-o", "ConnectTimeout=5", f"ubuntu@{TB4_IP}",
+                        "source /etc/turtlebot4/setup.bash && "
+                        "timeout 20 ros2 service call /start_motor std_srvs/srv/Empty {}",
+                    ],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=26,
+                )
+                started = res.returncode == 0 and "response:" in res.stdout
+            except subprocess.TimeoutExpired:
+                started = False
+            if started:
+                self._send_json({"status": "success", "message": "Sensor a laser ligado."})
+            else:
+                self._send_json({"detail": "O TurtleBot nao confirmou o sensor a laser."}, 503)
             return
 
         if path == "/robot/start_oakd":
             try:
                 res = subprocess.run(
                     [
-                        "ssh", "-o", "ConnectTimeout=5", "ubuntu@192.168.0.129",
+                        "ssh", "-o", "ConnectTimeout=5", f"ubuntu@{TB4_IP}",
                         (
                             "source /etc/turtlebot4/setup.bash && "
                             "timeout 20 ros2 service call /oakd/start_camera "

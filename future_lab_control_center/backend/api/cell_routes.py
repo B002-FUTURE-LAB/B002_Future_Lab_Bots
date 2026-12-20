@@ -5,7 +5,7 @@ import time
 import threading
 import uuid
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from backend.ros2_nodes.cobot_node import get_cobot_node
 from backend.experiment_audit import emit_event
@@ -13,10 +13,19 @@ from backend.experiment_audit import emit_event
 router = APIRouter(prefix="/api/v1/cell", tags=["Cell Control"])
 
 class CellModeSchema(BaseModel):
-    mode: str  # "auto" ou "manual"
-    cooldown_sec: Optional[float] = 5.0
-    yolo_conf: Optional[float] = 0.60
-    arm_speed: Optional[float] = 0.50
+    # Só o que vier preenchido muda: ajustar a confiança não troca modo nem velocidade.
+    mode: Optional[str] = None  # "auto" ou "manual"
+    cooldown_sec: Optional[float] = None
+    yolo_conf: Optional[float] = None
+    arm_speed: Optional[float] = None
+
+class AutoStartSchema(BaseModel):
+    count: Optional[int] = Field(default=None, ge=1, le=100)  # None = até alguém parar
+    use_camera: bool = True       # False = repete a coleta sem conferir se há lata
+    with_turtlebot: bool = True   # False = só o braço; solta a lata no ponto de entrega
+
+class ManualStartSchema(BaseModel):
+    with_turtlebot: bool = True
 
 class InterruptConfirmSchema(BaseModel):
     abort: bool  # True = SIM, Abortar; False = NÃO, Continuar
@@ -26,12 +35,22 @@ cell_state = {
     "auto_running": False,
     "cooldown_sec": 5.0,
     "yolo_conf": 0.60,
-    "arm_speed": 0.50,
+    "arm_speed": 0.15,
     "manual_authorized": False,
     "manual_step": "idle",  # "idle", "at_scan", "pick_authorized", "at_place_approach", "place_authorized"
     "status": "idle",
     "panic_locked": False,
     "yolo_detected_item": None,
+    # Execução automática: pedido, progresso e motivo do fim.
+    "cycle": {
+        "count": None,
+        "done": 0,
+        "use_camera": True,
+        "with_turtlebot": True,
+        "finishing": False,
+        "result": None,  # None, "completed", "stopped" ou "failed"
+        "error": None,   # motivo da última entrega que não deu certo
+    },
     "handshake": {
         "active": False,
         "run_id": None,
@@ -64,22 +83,61 @@ _state_lock = threading.Lock()
 _cycle_thread: Optional[threading.Thread] = None
 _pause_event = threading.Event()
 _pause_event.set()  # set = executando, clear = pausado (interrompido)
+_interrupt_count = 0        # quantas vezes o braço já foi congelado
+_status_before_pause = None
 _abort_requested = False
 _cycle_cancel = False
 _step_pick_event = threading.Event()
 _step_place_event = threading.Event()
 _real_detection_confirm_event = threading.Event()
+# Operador parou o TurtleBot no meio de uma entrega: ele fica onde está até outro início.
+_turtlebot_held = threading.Event()
+
+def is_cycle_alive() -> bool:
+    """Há um ciclo, entrega ou teste usando o braço agora?"""
+    return _cycle_thread is not None and _cycle_thread.is_alive()
+
+def is_delivery_active() -> bool:
+    """Há uma entrega ou ensaio contando com o TurtleBot?"""
+    real = cell_state.get("integrated_real") or {}
+    return (
+        real.get("active") is True
+        or (cell_state.get("handshake") or {}).get("active") is True
+        or (cell_state.get("auto_running") is True and cell_state["cycle"].get("with_turtlebot") is True and is_cycle_alive())
+    )
+
+def end_delivery_for_turtlebot_stop() -> bool:
+    """Encerra a entrega em curso sem mandar o TurtleBot à dock; o braço se recolhe sozinho."""
+    if not is_delivery_active():
+        return False
+    # Só a marca: com o braço congelado, ele continua congelado até o operador decidir.
+    _turtlebot_held.set()
+    _mark_stopped_by_operator()
+    return True
+
+def _within_confidence(yolo: Optional[dict]) -> bool:
+    """Lata válida com certeza igual ou acima da mínima escolhida na barra."""
+    return bool(
+        yolo and yolo.get("class") and is_valid_tin_class(yolo["class"])
+        and float(yolo.get("confidence", 0.0)) >= float(cell_state.get("yolo_conf", 0.60))
+    )
+
+def _mark_stopped_by_operator() -> None:
+    if cell_state.get("auto_running"):
+        cell_state["cycle"]["result"] = "stopped"
 
 def _check_pause_and_cancel() -> bool:
     """Verifica se há requisição de pausa (interrupção) ou cancelamento/abort."""
     global _cycle_cancel, _abort_requested
+    if _turtlebot_held.is_set() and _pause_event.is_set():
+        return False
     if _cycle_cancel or _abort_requested or not cell_state.get("auto_running", False) and cell_state["mode"] == "auto":
         return False
     while not _pause_event.is_set():
         time.sleep(0.05)
         if _cycle_cancel or _abort_requested:
             return False
-    return not (_cycle_cancel or _abort_requested)
+    return not (_cycle_cancel or _abort_requested or _turtlebot_held.is_set())
 
 def _goto_pose_with_resume(node, pose_name: str, speed: float = 0.15) -> bool:
     """Executa goto_pose. Se for pausado/interrompido e depois retomado (NÃO, CONTINUAR), re-envia a trajetória para a pose alvo!"""
@@ -87,9 +145,10 @@ def _goto_pose_with_resume(node, pose_name: str, speed: float = 0.15) -> bool:
         if not _check_pause_and_cancel():
             return False
         
+        before = _interrupt_count
         ok = node.goto_pose(pose_name, speed)
         
-        if not _pause_event.is_set():
+        if _interrupt_count != before:
             if not _check_pause_and_cancel():
                 return False
             print(f"[CYCLE] 🔄 Retomando movimento interrompido para a pose '{pose_name}'...")
@@ -336,14 +395,20 @@ def _stable_real_yolo_class(
 
 
 def _goto_pose_verified_with_resume(node, pose_name: str, speed: float) -> bool:
-    if not _check_pause_and_cancel():
-        return False
-    ok = node.goto_pose_verified(pose_name, speed)
-    return bool(ok and _check_pause_and_cancel())
+    """Vai à pose e mede a chegada. Congelado no caminho, espera o operador e repete o envio."""
+    while True:
+        if not _check_pause_and_cancel():
+            return False
+        before = _interrupt_count
+        ok = node.goto_pose_verified(pose_name, speed)
+        if _interrupt_count != before:
+            continue  # não chegou porque foi congelado, e não por defeito
+        return bool(ok and _check_pause_and_cancel())
 
 
 def _rollback_handshake_cobot(node, release_confirmed: bool) -> dict:
     """Best effort seguro; nunca relata sucesso sem medir bomba OFF e HOME."""
+    _pause_event.wait()  # braço congelado só volta a se mover com a decisão do operador
     evidence = {"attempted": True, "release_confirmed": release_confirmed}
     status = node.get_hardware_status() or {}
     pump_on = bool(status.get("pump_active", node.pump_active))
@@ -372,6 +437,8 @@ def _recover_turtlebot_after_handshake_failure(
 ) -> dict:
     """Cancela a rotina e só confirma recuperação com dock físico medido."""
     evidence = {}
+    if _turtlebot_held.is_set():
+        return {"turtlebot_recovery": {"status": "held_by_operator", "dock_status_measured": False}}
     try:
         evidence["turtlebot_stop"] = stop_mission_fn()
     except Exception as stop_error:
@@ -407,8 +474,39 @@ def _recover_turtlebot_after_handshake_failure(
         }
     return evidence
 
-def _run_cycle_internal(is_manual: bool = False):
-    """Executa a sequência de inspeção, visão YOLO e coleta/soltura com suporte a aprovação passo-a-passo no modo manual."""
+def _wait_pose_reached(node, pose_name: str, timeout_sec: float = 12.0) -> bool:
+    """Espera as juntas medidas no Nano chegarem à pose gravada."""
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if not _check_pause_and_cancel():
+            return False
+        if node.pose_is_reached(pose_name)[0]:
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _return_item_to_pick(node, speed: float, slow_speed: float) -> None:
+    """Devolve a lata ao ponto de coleta e recolhe o braço."""
+    _goto_pose_with_resume(node, "place_approach", speed)
+    _goto_pose_with_resume(node, "pick_approach", speed)
+    _goto_pose_with_resume(node, "pick", slow_speed)
+    node.set_pump(False)
+    _goto_pose_with_resume(node, "pick_approach", speed)
+    _goto_pose_with_resume(node, "home", 0.20)
+
+
+def _run_cycle_internal(
+    is_manual: bool = False,
+    use_camera: bool = True,
+    with_turtlebot: bool = True,
+) -> bool:
+    """Executa um ciclo de coleta e soltura. Retorna True só se a lata foi solta no destino.
+
+    use_camera=False pula a inspeção e coleta às cegas. with_turtlebot=False não
+    comanda o TurtleBot: a lata é solta no ponto de entrega assim que o braço chega.
+    Com TurtleBot, depois da inspeção vale o mesmo fluxo medido da entrega completa.
+    """
     global _cycle_cancel, _abort_requested
     _cycle_cancel = False
     _abort_requested = False
@@ -424,7 +522,7 @@ def _run_cycle_internal(is_manual: bool = False):
         cell_state["status"] = "idle"
         cell_state["manual_step"] = "idle"
         cell_state["auto_running"] = False
-        return
+        return False
 
     from backend.api.cobot_routes import start_yolo_test_process, stop_yolo_test_process
 
@@ -432,99 +530,79 @@ def _run_cycle_internal(is_manual: bool = False):
     slow_speed = max(0.05, speed * 0.7)
 
     try:
-        # ========== STEP 1: HOME → SCAN ==========
-        cell_state["status"] = "moving_scan"
-        print(f"[CYCLE] Step 1: Mover para posição SCAN (velocidade: {speed*100:.0f}%)...")
-        ok = _goto_pose_with_resume(node, "scan", speed)
-        if not ok or not _check_pause_and_cancel():
-            _abort_cleanup()
-            return
-        time.sleep(0.5)
+        cls_name = "lata"
+        if use_camera:
+            # ========== STEP 1: HOME → SCAN ==========
+            cell_state["status"] = "moving_scan"
+            print(f"[CYCLE] Step 1: Mover para posição SCAN (velocidade: {speed*100:.0f}%)...")
+            ok = _goto_pose_with_resume(node, "scan", speed)
+            if not ok or not _check_pause_and_cancel():
+                _abort_cleanup()
+                return False
+            time.sleep(0.5)
 
-        # ========== STEP 2: INSPEÇÃO YOLO ATIVA ==========
-        cell_state["status"] = "at_scan_inspecting"
-        cell_state["manual_step"] = "at_scan"
-        cell_state["yolo_detected_item"] = None
-        node.clear_yolo_state()
-        conf = float(cell_state.get("yolo_conf", 0.45))
-
-        print(f"[CYCLE] Step 2: Ativando e monitorando YOLO na pose SCAN (confianca minima: {conf:.2f})...")
-        from backend.api.cobot_routes import is_yolo_process_alive
-        if not is_yolo_process_alive():
-            start_yolo_test_process(conf=conf)
-
-        detected_item = None
-        t0 = time.time()
-
-        if is_manual:
-            print("[CYCLE] Modo Manual: Aguardando detecção de lata válida e autorização do usuário...")
-            while not _step_pick_event.is_set():
-                if not _check_pause_and_cancel():
-                    stop_yolo_test_process()
-                    _abort_cleanup()
-                    return
-
-                yolo = node.get_last_yolo_msg()
-                if yolo and yolo.get("class") and is_valid_tin_class(yolo["class"]):
-                    c_val = yolo.get("confidence", 0.0)
-                    if c_val >= (conf * 0.70):
-                        detected_item = yolo
-                        cell_state["yolo_detected_item"] = yolo
-                time.sleep(0.15)
-        else:
-            recent_votes = []
-            while (time.time() - t0) < 25.0:
-                if not _check_pause_and_cancel():
-                    stop_yolo_test_process()
-                    _abort_cleanup()
-                    return
-
-                yolo = node.get_last_yolo_msg()
-                if yolo and yolo.get("class") and is_valid_tin_class(yolo["class"]):
-                    c_val = yolo.get("confidence", 0.0)
-                    if c_val >= (conf * 0.70):
-                        recent_votes.append(yolo)
-                        cell_state["yolo_detected_item"] = yolo
-                        
-                        if len(recent_votes) >= 2:
-                            detected_item = yolo
-                            print(f"[CYCLE] 🎯 Lata detectada com SUCESSO: '{yolo['class']}' (conf: {c_val:.2f})!")
-                            break
-                time.sleep(0.15)
-
-        if not detected_item and not is_manual:
-            print("[CYCLE] Inspeção sem lata válida na mesa: mantendo braço na pose SCAN aguardando próximo ciclo...")
+            # ========== STEP 2: INSPEÇÃO YOLO ATIVA ==========
             cell_state["status"] = "at_scan_inspecting"
-            return
+            cell_state["manual_step"] = "at_scan"
+            cell_state["yolo_detected_item"] = None
+            node.clear_yolo_state()
+            conf = float(cell_state.get("yolo_conf", 0.45))
 
-        cls_name = (cell_state.get("yolo_detected_item") or {}).get("class", "lata")
-        print(f"[CYCLE] Step 2 Concluído: Lata '{cls_name}' autorizada para coleta!")
+            print(f"[CYCLE] Step 2: Ativando e monitorando YOLO na pose SCAN (confianca minima: {conf:.2f})...")
+            from backend.api.cobot_routes import is_yolo_process_alive
+            if not is_yolo_process_alive():
+                start_yolo_test_process(conf=conf)
 
-        # Handshake Inter-Robôs: Verifica se o TurtleBot 4 está no Ponto de Coleta/Estação antes de coletar e colocar na bandeja
-        from backend.ros2_nodes.cell_event_bridge import is_turtlebot_ready_at_loading_station, record_detected_class
-        if not is_turtlebot_ready_at_loading_station():
-            print("[CYCLE] ⏳ TurtleBot em trânsito de entrega! Aguardando retorno ao Ponto de Coleta em pose SCAN...")
-            cell_state["status"] = "waiting_turtlebot_return"
-            while not is_turtlebot_ready_at_loading_station():
-                if not _check_pause_and_cancel():
-                    _abort_cleanup()
-                    return
-                time.sleep(0.5)
-            print("[CYCLE] ✅ TurtleBot disponível no Ponto de Coleta! Iniciando Pick & Place...")
+            detected_item = None
+            t0 = time.time()
 
-        record_detected_class(cls_name)
+            if is_manual:
+                print("[CYCLE] Modo Manual: Aguardando detecção de lata válida e autorização do usuário...")
+                while not _step_pick_event.is_set():
+                    if not _check_pause_and_cancel():
+                        stop_yolo_test_process()
+                        _abort_cleanup()
+                        return False
 
-        # Disparo Proativo Antecipado do TurtleBot 4 (undock + deslocamento para pickup_point em paralelo com o Pick & Place do Nano)
-        from backend.api.turtlebot_routes import trigger_delivery, trigger_failure
-        try:
-            valid_cls = is_valid_tin_class(cls_name)
-            print(f"[CYCLE] 🚀 Disparo proativo antecipado do TurtleBot 4 para '{cls_name}' (válida={valid_cls})...")
-            if valid_cls:
-                trigger_delivery()
+                    # Vale só a lata vista agora e dentro da certeza mínima atual.
+                    yolo = node.get_last_yolo_msg()
+                    detected_item = yolo if _within_confidence(yolo) else None
+                    cell_state["yolo_detected_item"] = detected_item
+                    time.sleep(0.15)
             else:
-                trigger_failure()
-        except Exception as e:
-            print(f"[WARN] Falha no disparo proativo do TurtleBot 4: {e}")
+                recent_votes = []
+                while (time.time() - t0) < 25.0 and not cell_state["cycle"]["finishing"]:
+                    if not _check_pause_and_cancel():
+                        stop_yolo_test_process()
+                        _abort_cleanup()
+                        return False
+
+                    yolo = node.get_last_yolo_msg()
+                    if yolo and yolo.get("class") and is_valid_tin_class(yolo["class"]):
+                        c_val = yolo.get("confidence", 0.0)
+                        conf = float(cell_state.get("yolo_conf", conf))  # ajustável durante a inspeção
+                        if c_val >= conf:
+                            # A mesma leitura relida não conta como nova confirmação.
+                            if yolo.get("timestamp") not in recent_votes:
+                                recent_votes.append(yolo.get("timestamp"))
+                            cell_state["yolo_detected_item"] = yolo
+
+                            if len(recent_votes) >= 3:
+                                detected_item = yolo
+                                print(f"[CYCLE] 🎯 Lata detectada com SUCESSO: '{yolo['class']}' (conf: {c_val:.2f})!")
+                                break
+                    time.sleep(0.15)
+
+            if not detected_item and not is_manual:
+                print("[CYCLE] Inspeção sem lata válida na mesa: mantendo braço na pose SCAN aguardando próximo ciclo...")
+                cell_state["status"] = "at_scan_inspecting"
+                return False
+
+            cls_name = (cell_state.get("yolo_detected_item") or {}).get("class", "lata")
+            print(f"[CYCLE] Step 2 Concluído: Lata '{cls_name}' autorizada para coleta!")
+
+        if with_turtlebot:
+            return _deliver_detected_can(cell_state.get("yolo_detected_item"), is_manual)
 
         # ========== STEP 3: PICK APPROACH → PICK (BOMBA ON) → PICK APPROACH → PLACE APPROACH ==========
         cell_state["status"] = "moving_pick"
@@ -534,28 +612,28 @@ def _run_cycle_internal(is_manual: bool = False):
         ok = _goto_pose_with_resume(node, "pick_approach", speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return False
         time.sleep(0.3)
 
         cell_state["status"] = "picking"
         ok = _goto_pose_with_resume(node, "pick", slow_speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return False
         time.sleep(0.5)
 
         cell_state["status"] = "moving_pick"
         ok = _goto_pose_with_resume(node, "pick_approach", speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return False
         time.sleep(0.3)
 
         cell_state["status"] = "moving_place"
         ok = _goto_pose_with_resume(node, "place_approach", speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return False
         time.sleep(0.5)
 
         # ========== STEP 4: AGUARDAR AUTORIZAÇÃO DE PLACE EM PLACE_APPROACH ==========
@@ -566,124 +644,111 @@ def _run_cycle_internal(is_manual: bool = False):
             while not _step_place_event.is_set():
                 if not _check_pause_and_cancel():
                     _abort_cleanup()
-                    return
+                    return False
                 time.sleep(0.2)
 
-        # ========== STEP 5: PLACE (BOMBA ON) → DISPARA TURTLEBOT → AGUARDA TURTLEBOT NO PICKUP → BOMBA OFF → HOME ==========
+        # ========== STEP 5: PLACE → BOMBA OFF → HOME ==========
+        # Solta quando as juntas medidas confirmarem o ponto de entrega.
         cell_state["status"] = "placing"
         cell_state["manual_step"] = "placing"
         print(f"[CYCLE] Step 5: Avançando para PLACE segurando a lata (velocidade: {speed*100:.0f}%)...")
         ok = _goto_pose_with_resume(node, "place", slow_speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return False
         time.sleep(0.5)
 
-        # 1. Publica classe e dispara o TurtleBot para se deslocar ao pickup_point
-        print(f"[CYCLE] 🚚 Publicando '{cls_name}' e disparando rota no TurtleBot 4 (undock -> pickup_point)...")
-        node.publish_product_class(cls_name)
-
-        from backend.api.turtlebot_routes import trigger_delivery, trigger_failure
-        try:
-            valid_cls = is_valid_tin_class(cls_name)
-            print(f"[CYCLE] 🚀 Disparando rota no TurtleBot 4 para a peça '{cls_name}' (válida={valid_cls})...")
-            if valid_cls:
-                trigger_delivery()
-            else:
-                trigger_failure()
-        except Exception as e:
-            print(f"[WARN] Falha ao disparar /start_delivery no TurtleBot 4: {e}")
-
-        # 2. Aguarda a chegada do TurtleBot 4 no Ponto de Coleta (pickup_point) ou aviso de bateria <= 5%
-        print("[CYCLE] ⏳ Braço Nano em PLACE segurando a lata. Aguardando sinal de chegada do TurtleBot 4 no pickup_point...")
-        node.clear_turtlebot_pickup()
-        
-        # Limpa o evento de emergência antes da checagem
-        if hasattr(node, 'tb4_battery_emergency_event'):
-            node.tb4_battery_emergency_event.clear()
-
-        arrived = False
-        t_start = time.time()
-        while (time.time() - t_start) < 90.0:
-            if hasattr(node, 'tb4_battery_emergency_event') and node.tb4_battery_emergency_event.is_set():
-                print("[CYCLE] 🚨 EMERGÊNCIA: TurtleBot 4 reportou Bateria Crítica (<= 5%)! Iniciando Rollback de Devolução ao PICK...")
-                # Executa Rollback: Devolve a lata com segurança ao ponto PICK
-                cell_state["status"] = "battery_emergency_rollback"
-                _goto_pose_with_resume(node, "place_approach", speed)
-                _goto_pose_with_resume(node, "pick_approach", speed)
-                _goto_pose_with_resume(node, "pick", slow_speed)
-                print("[CYCLE] 🔄 Ponto PICK alcançado -> Desligando bomba de sucção e devolvendo lata à mesa de coleta...")
-                node.set_pump(False)
-                time.sleep(0.5)
-                _goto_pose_with_resume(node, "pick_approach", speed)
-                _goto_pose_with_resume(node, "home", 0.20)
-                
-                # Pausa o ciclo automático aguardando confirmação do usuário ou recarga 100%
-                cell_state["auto_running"] = False
-                cell_state["status"] = "paused_battery_emergency"
-                print("[CYCLE] ⏸️ Modo Automático PAUSADO devido à bateria crítica do TurtleBot 4. Aguardando recarga (100%) ou confirmação manual.")
-                return
-
-            if node.wait_for_turtlebot_at_pickup(timeout_sec=1.0):
-                arrived = True
-                break
-            
+        if not _wait_pose_reached(node, "place"):
             if not _check_pause_and_cancel():
                 _abort_cleanup()
-                return
-
-        if arrived:
-            print("[CYCLE] ✅ Confirmação recebida! TurtleBot 4 chegou no Ponto de Coleta (pickup_point).")
-        else:
-            print("[CYCLE] ❌ Timeout sem confirmação do TurtleBot — a lata NÃO será liberada no PLACE.")
-            cell_state["status"] = "pickup_timeout_rollback"
-            _goto_pose_with_resume(node, "place_approach", speed)
-            _goto_pose_with_resume(node, "pick_approach", speed)
-            _goto_pose_with_resume(node, "pick", slow_speed)
-            node.set_pump(False)
-            _goto_pose_with_resume(node, "pick_approach", speed)
-            _goto_pose_with_resume(node, "home", 0.20)
-            return
-
-        # 3. Desliga a bomba (solta a lata na bandeja do TurtleBot 4) e notifica o robô móvel
-        print("[CYCLE] 📦 Desligando bomba de sucção (liberando lata na bandeja do TurtleBot 4)...")
+                return False
+            print("[CYCLE] ❌ PLACE não confirmado pelo Nano: devolvendo a lata à coleta.")
+            cell_state["status"] = "place_unconfirmed_rollback"
+            _return_item_to_pick(node, speed, slow_speed)
+            cell_state["auto_running"] = False
+            return False
         node.set_pump(False)
-        node.publish_item_released()
         time.sleep(1.0)
-
-        # 4. Retorna o braço com segurança para PLACE APPROACH -> HOME
-        print("[CYCLE] Retornando braço para PLACE APPROACH e HOME...")
         ok = _goto_pose_with_resume(node, "place_approach", speed)
         if not ok or not _check_pause_and_cancel():
             _abort_cleanup()
-            return
+            return True
         time.sleep(0.3)
-
         cell_state["status"] = "moving_home"
-        print("[CYCLE] Finalização: Retornando para HOME...")
         _goto_pose_with_resume(node, "home", 0.20)
-
-        print(f"[CYCLE] ✅ CICLO EXECUTADO E HANDSHAKE INTER-ROBÔS CONCLUÍDO COM SUCESSO!")
+        return True
 
     except Exception as e:
         print(f"[CYCLE] ERRO no ciclo interno: {e}")
         _abort_cleanup()
+        return False
     finally:
         cell_state["status"] = "idle"
         cell_state["manual_step"] = "idle"
         cell_state["yolo_detected_item"] = None
         cell_state["manual_authorized"] = False
 
+def _activate_handshake(run_id: str, item_class: str, preflight: dict, phase: str, **evidence) -> None:
+    with _state_lock:
+        cell_state["handshake"] = {
+            "active": True,
+            "run_id": run_id,
+            "phase": phase,
+            "item_class": item_class,
+            "canonical_class": preflight["canonical_class"],
+            "target": preflight["target"],
+            "success": None,
+            "error": None,
+            "started_at": time.time(),
+            "completed_at": None,
+            "evidence": {"preflight": preflight, **evidence},
+        }
+
+
+def _deliver_detected_can(detection: Optional[dict], confirm_place: bool) -> bool:
+    """Entrega a lata vista no SCAN. Verdadeiro só com entrega e retorno à dock medidos."""
+    cycle = cell_state["cycle"]
+    try:
+        preflight = _handshake_preflight((detection or {}).get("class", ""))
+    except HTTPException as exc:
+        print(f"[CYCLE] Entrega recusada antes de mover: {exc.detail}")
+        cycle["error"] = str(exc.detail)
+        _goto_pose_with_resume(get_cobot_node(), "home", 0.20)
+        cell_state["auto_running"] = False
+        return False
+    if not _check_pause_and_cancel():
+        _abort_cleanup()
+        return False
+    _activate_handshake(
+        uuid.uuid4().hex[:12], preflight["canonical_class"], preflight, "yolo_detected",
+        yolo_real_detection=detection,
+    )
+    _run_handshake_test_standalone(
+        preflight["canonical_class"], preflight, real_detection=detection,
+        scan_already_confirmed=True, in_cycle=True, confirm_place=confirm_place,
+    )
+    handshake = cell_state.get("handshake") or {}
+    cycle["error"] = handshake.get("error")
+    return handshake.get("success") is True
+
+
 def _run_handshake_test_standalone(
     item_class: str,
     preflight: dict,
     real_detection: Optional[dict] = None,
     scan_already_confirmed: bool = False,
+    in_cycle: bool = False,
+    confirm_place: bool = False,
 ):
-    """Executa o handshake físico com provas independentes dos dois robôs."""
+    """Executa o handshake físico com provas independentes dos dois robôs.
+
+    in_cycle: faz parte do ciclo automático ou manual, que já cuidou do início e
+    continua depois de um sucesso. confirm_place: o operador autoriza a soltura.
+    """
     global _cycle_cancel, _abort_requested
-    _cycle_cancel = False
-    _abort_requested = False
+    if not in_cycle:  # dentro do ciclo, zerar aqui apagaria uma parada recém-pedida
+        _cycle_cancel = False
+        _abort_requested = False
 
     node = get_cobot_node()
     node.load_poses()
@@ -741,6 +806,8 @@ def _run_handshake_test_standalone(
 
         print("[HANDSHAKE] 2/8 Enviando classe fresca e start pelo participante ROS do host.")
         _set_handshake("starting_turtlebot")
+        if not _check_pause_and_cancel():
+            raise RuntimeError("Teste cancelado pelo operador.")
         start_evidence = _start_test_delivery_on_host(canonical_class)
         turtle_started = True
         if start_evidence.get("target") != expected_target:
@@ -766,6 +833,13 @@ def _run_handshake_test_standalone(
             ("place_approach", speed),
             ("place", slow_speed),
         ]:
+            if pose_name == "place" and confirm_place:
+                cell_state["status"] = "at_place_approach_waiting"
+                cell_state["manual_step"] = "at_place_approach"
+                while not _step_place_event.wait(timeout=0.2):
+                    if not _check_pause_and_cancel():
+                        raise RuntimeError("Teste cancelado pelo operador.")
+                _set_handshake("cobot_placing")
             if not _goto_pose_verified_with_resume(node, pose_name, pose_speed):
                 raise RuntimeError(f"Nano não confirmou a pose {pose_name.upper()}.")
         _merge_handshake_evidence(place_pose_measured=True)
@@ -878,7 +952,8 @@ def _run_handshake_test_standalone(
             completed_at=time.time(),
         )
     finally:
-        cell_state["auto_running"] = False
+        if not in_cycle or (cell_state.get("handshake") or {}).get("success") is not True:
+            cell_state["auto_running"] = False
         cell_state["status"] = "idle"
         cell_state["manual_step"] = "idle"
         cell_state["yolo_detected_item"] = None
@@ -894,83 +969,9 @@ def _update_integrated_visual(name: str, evidence: dict) -> None:
         cell_state["integrated_real"] = integrated
 
 
-def _container_process_evidence(pattern: str) -> dict:
-    """Mede processos dentro do container; saída vazia nunca vira sucesso."""
-    import subprocess
-
-    result = subprocess.run(
-        ["docker", "exec", "mycobot_ros2", "pgrep", "-f", pattern],
-        capture_output=True,
-        text=True,
-        timeout=4,
-    )
-    pids = [
-        int(line)
-        for line in result.stdout.splitlines()
-        if line.strip().isdigit()
-    ]
-    return {"running": result.returncode == 0 and bool(pids), "pids": pids}
-
-
-def _wait_for_planning_pc(timeout_sec: float = 70.0) -> dict:
-    deadline = time.monotonic() + timeout_sec
-    last = {}
-    while time.monotonic() < deadline:
-        try:
-            move_group = _container_process_evidence("move_group")
-            rviz = _container_process_evidence("rviz2")
-            last = {"move_group": move_group, "rviz": rviz}
-            if move_group["running"] and rviz["running"]:
-                return {"ready": True, **last}
-        except Exception as exc:
-            last = {"error": str(exc)}
-        time.sleep(1.0)
-    return {"ready": False, **last}
-
-
-def _wait_for_host_process(pattern: str, timeout_sec: float = 30.0) -> dict:
-    import subprocess
-
-    deadline = time.monotonic() + timeout_sec
-    while time.monotonic() < deadline:
-        result = subprocess.run(
-            ["pgrep", "-f", pattern],
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        pids = [
-            int(line)
-            for line in result.stdout.splitlines()
-            if line.strip().isdigit()
-        ]
-        if result.returncode == 0 and pids:
-            return {"ready": True, "pids": pids}
-        time.sleep(0.5)
-    return {"ready": False, "pids": []}
-
-
 def _require_integrated_running() -> None:
     if not _check_pause_and_cancel():
         raise RuntimeError("Operação integrada interrompida pelo operador.")
-
-
-def _wait_for_handshake_infrastructure(timeout_sec: float = 35.0) -> dict:
-    """Aguarda a ponte Nano voltar após o script do Planning PC reiniciá-la."""
-    deadline = time.monotonic() + timeout_sec
-    last_error = "ponte ainda indisponível"
-    while time.monotonic() < deadline:
-        _require_integrated_running()
-        try:
-            return _handshake_infrastructure_preflight()
-        except HTTPException as exc:
-            last_error = str(exc.detail)
-        except Exception as exc:
-            last_error = str(exc)
-        time.sleep(1.0)
-    raise RuntimeError(
-        f"Ponte Nano não voltou mensurável após o Planning PC: {last_error}"
-    )
 
 
 def _stop_integrated_camera_processes() -> dict:
@@ -987,62 +988,19 @@ def _stop_integrated_camera_processes() -> dict:
 
 
 def _prepare_integrated_visuals(conf: float) -> dict:
-    """Inicializa e mede MoveIt, RViz integrado e YOLO real headless."""
+    """Liga e mede a câmera e o YOLO. Nenhuma janela: a entrega não usa MoveIt nem RViz."""
     from backend.api.cobot_routes import (
         is_yolo_process_alive,
         start_yolo_test_process,
     )
     from backend.api.health_routes import (
         check_http_stream,
-        get_rviz_launch_status,
-        launch_rviz,
         restart_camera_stream,
     )
-    from backend.api.turtlebot_routes import launch_integrated_3d
     from backend.config.settings import get_settings
 
     evidence = {}
     _require_integrated_running()
-    _set_integrated_real("starting_moveit")
-    evidence["planning_request"] = launch_rviz()
-    planning_run_id = evidence["planning_request"].get("run_id")
-    launch_deadline = time.monotonic() + 100.0
-    planning_launch = {}
-    while time.monotonic() < launch_deadline:
-        _require_integrated_running()
-        planning_launch = get_rviz_launch_status(planning_run_id)
-        if planning_launch.get("completed"):
-            break
-        time.sleep(0.5)
-    evidence["planning_launch"] = planning_launch
-    _update_integrated_visual("planning_launch", planning_launch)
-    if planning_launch.get("success") is not True:
-        raise RuntimeError(
-            planning_launch.get("error")
-            or "Lançador do Planning PC não concluiu com sucesso no prazo."
-        )
-    planning = _wait_for_planning_pc()
-    evidence["planning_pc"] = planning
-    _update_integrated_visual("planning_pc", planning)
-    if planning.get("ready") is not True:
-        raise RuntimeError("MoveIt e RViz do braço não ficaram ativos no prazo.")
-    _require_integrated_running()
-
-    # RUN_PLANNING_PC reinicia a ponte física; por isso o hardware é medido de
-    # novo antes que qualquer movimento seja permitido.
-    hardware_after_planning = _wait_for_handshake_infrastructure()
-    evidence["hardware_after_planning"] = hardware_after_planning
-    _update_integrated_visual("hardware_after_planning", hardware_after_planning)
-
-    _set_integrated_real("starting_3d")
-    evidence["integrated_3d_request"] = launch_integrated_3d()
-    integrated_3d = _wait_for_host_process("rviz2_cobot_tb4_3d")
-    evidence["integrated_3d"] = integrated_3d
-    _update_integrated_visual("integrated_3d", integrated_3d)
-    if integrated_3d.get("ready") is not True:
-        raise RuntimeError("RViz 3D integrado não ficou ativo no prazo.")
-    _require_integrated_running()
-
     _set_integrated_real("starting_yolo")
     camera_url = get_settings().CAMERA_STREAM_URL
     if not check_http_stream(camera_url, timeout_sec=1.0):
@@ -1221,23 +1179,10 @@ def _run_integrated_real_mode(run_id: str) -> None:
                             detection=detection,
                         )
                         preflight = _handshake_preflight(canonical_class)
-                        with _state_lock:
-                            cell_state["handshake"] = {
-                                "active": True,
-                                "run_id": run_id,
-                                "phase": "yolo_detected",
-                                "item_class": canonical_class,
-                                "canonical_class": canonical_class,
-                                "target": target,
-                                "success": None,
-                                "error": None,
-                                "started_at": time.time(),
-                                "completed_at": None,
-                                "evidence": {
-                                    "preflight": preflight,
-                                    "yolo_real_detection": detection,
-                                },
-                            }
+                        _activate_handshake(
+                            run_id, canonical_class, preflight, "yolo_detected",
+                            yolo_real_detection=detection,
+                        )
                         handshake_started = True
                         _run_handshake_test_standalone(
                             canonical_class,
@@ -1266,6 +1211,7 @@ def _run_integrated_real_mode(run_id: str) -> None:
     except Exception as exc:
         detail = str(exc)
         if scan_confirmed and not handshake_started:
+            _pause_event.wait()
             pump_off = node.set_pump_verified(False)
             home = node.goto_pose_verified("home", 0.15)
             _update_integrated_visual(
@@ -1273,7 +1219,7 @@ def _run_integrated_real_mode(run_id: str) -> None:
                 {"pump_off_measured": pump_off, "home_measured": home},
             )
         _set_integrated_real(
-            "stopped" if _cycle_cancel else "failed",
+            "stopped" if _cycle_cancel or _turtlebot_held.is_set() else "failed",
             active=False,
             error=detail,
             completed_at=time.time(),
@@ -1286,41 +1232,61 @@ def _run_integrated_real_mode(run_id: str) -> None:
         if not (cell_state.get("handshake") or {}).get("active"):
             cell_state["status"] = "idle"
 
-def _run_auto_loop():
-    """Worker do modo automático contínuo com verificação de interrupção e cooldown."""
-    global _cycle_cancel, _abort_requested
-    print("[AUTO_LOOP] 🚀 Modo Automático INICIADO em background.")
-    
-    while cell_state.get("auto_running", False) and not _cycle_cancel and not _abort_requested:
-        if cell_state.get("panic_locked"):
-            break
+def _run_auto_loop(
+    count: Optional[int] = None,
+    use_camera: bool = True,
+    with_turtlebot: bool = True,
+):
+    """Repete o ciclo até completar `count` latas (None = até alguém parar)."""
+    cycle = cell_state["cycle"]
+    print(f"[AUTO_LOOP] 🚀 Início: latas={count or 'sem limite'} camera={use_camera} turtlebot={with_turtlebot}")
 
-        _run_cycle_internal(is_manual=False)
-        
-        if not cell_state.get("auto_running", False) or _cycle_cancel or _abort_requested:
-            break
+    def stopped() -> bool:
+        return (
+            not cell_state.get("auto_running", False)
+            or _cycle_cancel or _abort_requested or _turtlebot_held.is_set()
+            or bool(cell_state.get("panic_locked"))
+        )
 
-        cooldown = float(cell_state.get("cooldown_sec", 5.0))
-        t0 = time.time()
-        while (time.time() - t0) < cooldown:
-            if not cell_state.get("auto_running", False) or _cycle_cancel or _abort_requested:
+    try:
+        while not stopped():
+            if _run_cycle_internal(use_camera=use_camera, with_turtlebot=with_turtlebot):
+                cycle["done"] += 1
+            if count is not None and cycle["done"] >= count:
+                cycle["result"] = "completed"
                 break
-            if not _check_pause_and_cancel():
+            if stopped():
                 break
-            time.sleep(0.3)
+            if cycle["finishing"]:
+                cycle["result"] = "stopped"
+                break
 
-    cell_state["auto_running"] = False
-    print("[AUTO_LOOP] 🛑 Modo Automático TOTALMENTE ENCERRADO.")
+            t0 = time.time()
+            while (time.time() - t0) < float(cell_state.get("cooldown_sec", 5.0)):
+                if cycle["finishing"] or not _check_pause_and_cancel():
+                    break
+                time.sleep(0.3)
+            if cycle["finishing"] and not stopped():
+                cycle["result"] = "stopped"
+                break
+    finally:
+        if cycle["result"] is None:
+            cycle["result"] = "failed"  # quem para de propósito já marcou "stopped"
+        cycle["finishing"] = False
+        cell_state["auto_running"] = False
+        emit_event("auto_cycle_finished", dict(cycle))
+        print(f"[AUTO_LOOP] 🛑 Fim: {cycle['done']} lata(s), resultado={cycle['result']}.")
 
 @router.get("/status")
 def get_cell_status():
     """Retorna o status global da célula automatizada."""
     node = get_cobot_node()
     from backend.api.cobot_routes import is_yolo_process_alive
+    from backend.api.health_routes import arm_restart
     hardware = node.get_hardware_status()
     measured_joints = node.get_measured_joints()
     return {
-        "cell": cell_state,
+        "cell": {**cell_state, "paused": not _pause_event.is_set()},
         "current_joints": measured_joints,
         "joints_source": "nano_get_angles" if measured_joints is not None else None,
         "pump_active": (
@@ -1328,7 +1294,8 @@ def get_cell_status():
         ),
         "hardware": hardware,
         "yolo_test_active": is_yolo_process_alive(),
-        "last_yolo": node.get_last_yolo_msg()
+        "last_yolo": node.get_last_yolo_msg(),
+        "restart": arm_restart.read(connected=hardware is not None),
     }
 
 @router.post("/mode")
@@ -1337,19 +1304,23 @@ def set_cell_mode(payload: CellModeSchema):
     global _cycle_cancel
     if cell_state.get("panic_locked"):
         raise HTTPException(status_code=423, detail="Célula bloqueada em modo de Pânico. É necessário reiniciar o sistema.")
-    if payload.mode not in ["auto", "manual"]:
+    if payload.mode not in [None, "auto", "manual"]:
         raise HTTPException(status_code=400, detail="Modo deve ser 'auto' ou 'manual'.")
 
-    cell_state["mode"] = payload.mode
+    if payload.mode is not None:
+        cell_state["mode"] = payload.mode
     if payload.cooldown_sec is not None:
         cell_state["cooldown_sec"] = max(0.0, payload.cooldown_sec)
     if payload.yolo_conf is not None:
-        cell_state["yolo_conf"] = max(0.10, min(1.0, payload.yolo_conf))
+        cell_state["yolo_conf"] = max(0.10, min(0.99, payload.yolo_conf))
+        from backend.api.cobot_routes import write_yolo_conf
+        write_yolo_conf(cell_state["yolo_conf"])  # o reconhecimento em curso passa a usar na hora
     if payload.arm_speed is not None:
         cell_state["arm_speed"] = max(0.05, min(1.0, payload.arm_speed))
 
     if payload.mode == "manual":
         # Se trocou para MANUAL, desliga o loop automático
+        _mark_stopped_by_operator()
         cell_state["auto_running"] = False
         _cycle_cancel = True
 
@@ -1392,6 +1363,7 @@ def start_integrated_real():
     _abort_requested = False
     _real_detection_confirm_event.clear()
     _pause_event.set()
+    _turtlebot_held.clear()
     cell_state["mode"] = "auto"
     cell_state["auto_running"] = True
     with _state_lock:
@@ -1511,21 +1483,9 @@ def trigger_test_handshake(payload: TestHandshakeSchema):
     _cycle_cancel = False
     _abort_requested = False
     _pause_event.set()
-    with _state_lock:
-        cell_state["handshake"] = {
-            "active": True,
-            "run_id": run_id,
-            "phase": "preflight_passed",
-            "item_class": payload.item_class,
-            "canonical_class": preflight["canonical_class"],
-            "target": preflight["target"],
-            "success": None,
-            "error": None,
-            "started_at": time.time(),
-            "completed_at": None,
-            "evidence": {"preflight": preflight},
-        }
-        cell_state["status"] = "handshake_preflight_passed"
+    _turtlebot_held.clear()
+    _activate_handshake(run_id, payload.item_class, preflight, "preflight_passed")
+    cell_state["status"] = "handshake_preflight_passed"
 
     _cycle_thread = threading.Thread(
         target=_run_handshake_test_standalone,
@@ -1546,29 +1506,47 @@ def trigger_test_handshake(payload: TestHandshakeSchema):
     }
 
 @router.post("/auto/start")
-def start_auto_mode():
-    """Inicia a execução contínua do Modo Automático."""
+def start_auto_mode(payload: Optional[AutoStartSchema] = None):
+    """Inicia o Modo Automático: quantas latas, com ou sem câmera, com ou sem TurtleBot."""
     global _cycle_thread, _cycle_cancel, _abort_requested, _pause_event
+    options = payload or AutoStartSchema()
     if cell_state.get("panic_locked"):
         raise HTTPException(status_code=423, detail="Célula bloqueada em Pânico.")
+    if options.with_turtlebot and not options.use_camera:
+        raise HTTPException(
+            status_code=422,
+            detail="Sem câmera não há como saber o destino da lata. Use só o braço.",
+        )
+    if is_cycle_alive():
+        if cell_state.get("auto_running"):
+            return {"status": "success", "message": "Modo Automático já está em execução."}
+        raise HTTPException(status_code=409, detail="O braço ainda está terminando outra operação.")
 
     cell_state["mode"] = "auto"
+    cell_state["cycle"] = {**options.model_dump(), "done": 0, "finishing": False, "result": None, "error": None}
     cell_state["auto_running"] = True
     _cycle_cancel = False
     _abort_requested = False
     _pause_event.set()
+    _turtlebot_held.clear()
 
-    if _cycle_thread is None or not _cycle_thread.is_alive():
-        _cycle_thread = threading.Thread(target=_run_auto_loop, daemon=True)
-        _cycle_thread.start()
-        return {"status": "success", "message": "Modo Automático INICIADO com SUCESSO!"}
+    _cycle_thread = threading.Thread(target=_run_auto_loop, kwargs=options.model_dump(), daemon=True)
+    _cycle_thread.start()
+    return {"status": "success", "message": "Modo Automático INICIADO com SUCESSO!"}
 
-    return {"status": "success", "message": "Modo Automático já está em execução."}
+@router.post("/auto/finish")
+def finish_auto_mode():
+    """Encerra o Modo Automático depois da lata atual, sem interromper o movimento."""
+    if not (cell_state.get("auto_running") and is_cycle_alive()):
+        raise HTTPException(status_code=409, detail="O ciclo automático não está rodando.")
+    cell_state["cycle"]["finishing"] = True
+    return {"status": "success", "message": "O braço vai parar depois desta lata."}
 
 @router.post("/auto/stop")
 def stop_auto_mode():
     """Para a execução do Modo Automático."""
     global _cycle_cancel
+    _mark_stopped_by_operator()
     _cycle_cancel = True
     cell_state["auto_running"] = False
     cell_state["mode"] = "auto"
@@ -1580,7 +1558,7 @@ def stop_auto_mode():
 # ============================================================
 
 @router.post("/manual/start_scan")
-def manual_start_scan():
+def manual_start_scan(payload: Optional[ManualStartSchema] = None):
     """Passo 1 do Modo Manual: move o braço para a posição SCAN e liga a inspeção de visão YOLO."""
     global _cycle_thread
     if cell_state.get("panic_locked"):
@@ -1590,7 +1568,11 @@ def manual_start_scan():
     if _cycle_thread is not None and _cycle_thread.is_alive():
         raise HTTPException(status_code=409, detail="Um ciclo já está em execução.")
 
-    _cycle_thread = threading.Thread(target=_run_cycle_internal, kwargs={"is_manual": True}, daemon=True)
+    _turtlebot_held.clear()
+    _cycle_thread = threading.Thread(target=_run_cycle_internal,
+        kwargs={"is_manual": True, "with_turtlebot": (payload or ManualStartSchema()).with_turtlebot},
+        daemon=True,
+    )
     _cycle_thread.start()
     return {"status": "success", "message": "Braço movendo para SCAN e ativando visão YOLO..."}
 
@@ -1601,7 +1583,7 @@ def manual_authorize_pick():
         raise HTTPException(status_code=400, detail="Exclusivo do Modo Manual.")
     if cell_state["status"] != "at_scan_inspecting":
         raise HTTPException(status_code=400, detail="O braço precisa estar na posição SCAN inspecionando para autorizar a coleta.")
-    if not cell_state.get("yolo_detected_item"):
+    if not _within_confidence(cell_state.get("yolo_detected_item")):
         raise HTTPException(status_code=400, detail="Impossível autorizar coleta: nenhuma lata válida foi identificada pela visão YOLO!")
 
     _step_pick_event.set()
@@ -1628,6 +1610,10 @@ def interrupt_operation():
     if cell_state.get("panic_locked"):
         raise HTTPException(status_code=423, detail="Célula bloqueada em Pânico.")
 
+    global _interrupt_count, _status_before_pause
+    if _pause_event.is_set():
+        _status_before_pause = cell_state["status"]
+    _interrupt_count += 1
     _pause_event.clear()  # Congela a thread do ciclo instantaneamente
     cell_state["status"] = "interrupted_paused"
 
@@ -1656,6 +1642,7 @@ def confirm_interrupt(payload: InterruptConfirmSchema):
     global _abort_requested, _cycle_thread
     
     if payload.abort:
+        _mark_stopped_by_operator()
         print("[INTERRUPT] Usuário selecionou SIM (ABORTAR). Motores mantêm torque 100% ativo!")
         _abort_requested = True
         _cycle_cancel = True
@@ -1668,6 +1655,8 @@ def confirm_interrupt(payload: InterruptConfirmSchema):
     else:
         print("[INTERRUPT] Usuário selecionou NÃO (CONTINUAR). Motores mantêm torque e retomam a movimentação!")
         _abort_requested = False
+        if cell_state["status"] == "interrupted_paused" and _status_before_pause:
+            cell_state["status"] = _status_before_pause
         _pause_event.set()  # Acorda a thread para continuar o movimento normal mantendo o torque energizado!
         
         # Se nenhuma thread de ciclo estiver rodando em segundo plano, restaura o status para idle
@@ -1680,6 +1669,7 @@ def confirm_interrupt(payload: InterruptConfirmSchema):
 def emergency_stop():
     """Parada de emergência suave: desliga bomba, cancela o Modo Automático, desativa visão YOLO e retorna o braço para HOME."""
     global _cycle_cancel, _abort_requested
+    _mark_stopped_by_operator()
     _cycle_cancel = True
     _abort_requested = True
     _pause_event.set()
@@ -1730,6 +1720,7 @@ def emergency_stop():
 def panic_stop():
     """Botão de Pânico Master: interrompe TUDO no projeto (Bomba, Câmera, YOLO, Robô, Motores e Planejamento MoveIt) e bloqueia a célula instantaneamente em < 10ms."""
     global _cycle_cancel, _abort_requested
+    _mark_stopped_by_operator()
     _cycle_cancel = True
     _abort_requested = True
     _pause_event.set()
@@ -1811,6 +1802,7 @@ def panic_stop():
 def _reset_cell_panic_lock():
     """Desbloqueia a célula do estado de pânico, zera o modo automático e reseta os status para idle."""
     global _abort_requested, _cycle_cancel
+    _mark_stopped_by_operator()
     _abort_requested = False
     _cycle_cancel = True
     cell_state["panic_locked"] = False

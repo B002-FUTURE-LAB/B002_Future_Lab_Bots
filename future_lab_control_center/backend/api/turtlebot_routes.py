@@ -4,6 +4,7 @@
 import os
 import time
 import math
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -11,17 +12,18 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from backend.config.ros_env import JAZZY_ENV_CMD, ROS_ENV, apply_ros_env
+from backend.config.settings import get_settings
 from backend.mission_readiness import mission_readiness
+from backend.restart_tracker import RestartTracker
 from backend.ros2_nodes.turtlebot_node import get_turtlebot_node
 from backend.api.health_routes import _launch_gui_in_pty
 
 router = APIRouter(prefix="/api/v1/turtlebot", tags=["TurtleBot 4"])
 
-_EXPECTED_ROS_ENV = {
-    "ROS_DOMAIN_ID": "0",
-    "RMW_IMPLEMENTATION": "rmw_fastrtps_cpp",
-    "ROS_SUPER_CLIENT": "True",
-}
+# Depois do turtlebot4.service, o tb4-link-recover ainda refaz a ponte e pode reiniciar a
+# Create 3 (cerca de 70 s no teste real). Um sinal antes disso ainda pode cair.
+tb_restart = RestartTracker(settle_sec=120, timeout_sec=240)  # o robô refaz a própria ponte ~70 s depois
 
 def _container_env() -> dict:
     """Ambiente com que o processo foi iniciado (compose/Dockerfile), sem as
@@ -35,33 +37,14 @@ def _container_env() -> dict:
 
 def _assert_ros_env():
     env = _container_env()
-    for k, esperado in _EXPECTED_ROS_ENV.items():
+    for k, esperado in ROS_ENV.items():
         atual = env.get(k)
         if atual != esperado:
             print(f"[ENV WARN] {k}={atual!r} no ambiente do container, esperado {esperado!r} "
                   f"— o backend corrige em runtime, mas a origem divergiu")
-    if env.get("FASTDDS_BUILTIN_TRANSPORTS"):
-        print("[ENV WARN] FASTDDS_BUILTIN_TRANSPORTS definido no ambiente do container "
-              "— vaza para os subprocessos e derruba o Discovery Server")
 
 _assert_ros_env()
-
-os.environ["ROS_DOMAIN_ID"] = "0"
-os.environ["RMW_IMPLEMENTATION"] = "rmw_fastrtps_cpp"
-os.environ.pop("ROS_AUTOMATIC_DISCOVERY_RANGE", None)
-os.environ["ROS_SUPER_CLIENT"] = "True"
-os.environ["ROS_DISCOVERY_SERVER"] = "192.168.0.129:11811;"
-
-JAZZY_ENV_CMD = (
-    "source /opt/ros/jazzy/setup.bash && "
-    "source /home/future-lab/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash && "
-    "unset ROS_AUTOMATIC_DISCOVERY_RANGE && "
-    "export ROS_SUPER_CLIENT=True && "
-    "export ROS_DISCOVERY_SERVER='192.168.0.129:11811;' && "
-    "export DISPLAY=:0 && "
-    "export LIBGL_ALWAYS_SOFTWARE=1 && "
-    "export QT_X11_NO_MITSHM=1"
-)
+apply_ros_env()
 
 JAZZY_ENV_CMD_DS = JAZZY_ENV_CMD
 
@@ -110,10 +93,7 @@ def get_ros_env():
     return {
         "rmw": get_rmw_implementation_identifier(),
         "domain_id": os.environ.get("ROS_DOMAIN_ID"),
-        "discovery_server": os.environ.get("ROS_DISCOVERY_SERVER"),
-        "super_client": os.environ.get("ROS_SUPER_CLIENT"),
-        "auto_discovery_range": os.environ.get("ROS_AUTOMATIC_DISCOVERY_RANGE"),
-        "fastdds_builtin_transports": os.environ.get("FASTDDS_BUILTIN_TRANSPORTS"),
+        "cyclonedds_uri": os.environ.get("CYCLONEDDS_URI"),
         "topics_visible": len(topics),
         "sees_battery": any(t[0] == "/battery_state" for t in topics),
         "sees_dock_status": any(t[0] == "/dock_status" for t in topics),
@@ -124,7 +104,7 @@ def get_ros_env():
 _PROCESS_PATTERNS = {
     "localization": "localization.launch.py",
     "nav2": "nav2.launch.py",
-    "viz": "view_navigation.launch.py",
+    "viz": "turtlebot_rviz.launch.py",
     "mission_manager": "scripts/mission_manager.py",
 }
 
@@ -140,11 +120,6 @@ def get_processes():
     try:
         host_status = _call_host_agent("/status", method="GET", timeout=3.0)
         node = get_turtlebot_node()
-        services = set()
-        try:
-            services = {s[0] for s in node.get_service_names_and_types()}
-        except Exception:
-            pass
 
         out = {}
         for nome, padrao in _PROCESS_PATTERNS.items():
@@ -170,7 +145,7 @@ def get_processes():
                 "error": raw.get("error"),
             }
             if nome == "mission_manager":
-                item["visible_on_ros_graph"] = "/start_delivery" in services
+                item["visible_on_ros_graph"] = node.server_ready("start_delivery")
             out[nome] = item
         _processes_cache["timestamp"] = now
         _processes_cache["data"] = out
@@ -204,7 +179,7 @@ def _nav_hint(faltando: list, checks: dict = None) -> str:
     if "start_delivery" in faltando or "stop_mission" in faltando:
         return "Mission Manager não está no ar. Use 'Iniciar Mission Manager'."
     if "create3_alive" in faltando or "odom" in faltando or "scan" in faltando:
-        return "Sensores da base não estão publicando. Verifique o TurtleBot 4 e o Discovery Server."
+        return "Sensores da base não estão publicando. Verifique o TurtleBot 4 e a ponte Zenoh."
     return "Verifique os itens em 'missing'."
 
 
@@ -285,7 +260,7 @@ def get_nav_readiness():
         and create3_alive
         and node.is_docked is True
         and "/lifecycle_manager_navigation/manage_nodes" in services
-        and "/navigate_to_pose" not in actions
+        and not node.server_ready("navigate_to_pose")
     )
 
     checks = {
@@ -293,7 +268,7 @@ def get_nav_readiness():
         "create3_alive":         create3_alive,
         "create3_dock_action":   ("/dock" in actions) if create3_alive else None,
         "create3_undock_action": ("/undock" in actions) if create3_alive else None,
-        "undocked":              (not node.is_docked) if create3_alive else None,
+        "undocked":              (node.is_docked is False) if create3_alive else None,
         "odom":                  ("/odom" in topics) if create3_alive else None,
         "scan":                  scan_status["fresh"] if create3_alive else None,
         # Localização
@@ -301,14 +276,14 @@ def get_nav_readiness():
         "amcl_pose":             localization_running and amcl_ready,
         "amcl_converged":        localization_running and amcl_status["converged"],
         # Navegação
-        "navigate_to_pose":      nav2_running and "/navigate_to_pose" in actions,
+        "navigate_to_pose":      nav2_running and node.server_ready("navigate_to_pose"),
         "global_costmap":        nav2_running and node.count_publishers("/global_costmap/costmap") > 0,
         "nav2_paused_standby":   nav2_paused_standby,
         # Missões
-        "start_delivery":        "/start_delivery" in services,
-        "start_failure":         "/start_failure" in services,
-        "start_restock":         "/start_restock" in services,
-        "stop_mission":          "/stop_mission" in services,
+        "start_delivery":        node.server_ready("start_delivery"),
+        "start_failure":         node.server_ready("start_failure"),
+        "start_restock":         node.server_ready("start_restock"),
+        "stop_mission":          node.server_ready("stop_mission"),
     }
 
     obrigatorios = ["create3_alive", "odom", "scan", "map", "amcl_pose",
@@ -340,8 +315,37 @@ def get_nav_readiness():
     return out
 
 
+def _require_clean_bridge() -> None:
+    """Pedido repetido derruba a telemetria da base: sem rota única, nada é enviado."""
+    from backend.bridge_guard import BridgeNotReady, ensure_single_route
+    try:
+        ensure_single_route(get_turtlebot_node())
+    except BridgeNotReady:
+        raise HTTPException(
+            status_code=503,
+            detail="A ligação com o TurtleBot está sendo refeita. Espere um minuto e tente de novo.",
+        )
+
+def _require_clean_bridge_for_mission() -> None:
+    """O Mission Manager sai da base por conta própria; em missão, refazer a ponte deixaria o robô sem comando."""
+    if not get_turtlebot_node().get_mission()["active"]:
+        _require_clean_bridge()
+
+def turtlebot_is_idle() -> bool:
+    """Parado e sem nenhuma tarefa: refazer a ponte agora não atrapalha ninguém."""
+    from backend.api.cell_routes import is_delivery_active
+    node = get_turtlebot_node()
+    return not (
+        _dock_lock.locked() or _undock_lock.locked() or is_delivery_active()
+        or node.get_mission()["active"]
+        or node._nav_goals_still_active(list(node._nav_goal_statuses))
+        or abs(node.speed[0]) > 0.02 or abs(node.speed[1]) > 0.05
+        or tb_restart.read(connected=False)["phase"] == "sending"
+    )
+
 def _require_mission_ready() -> dict:
     """Impõe no backend a mesma guarda exibida pelo dashboard."""
+    _require_clean_bridge_for_mission()
     readiness = get_nav_readiness()
     if readiness.get("mission_ready") is not True:
         missing = readiness.get("mission_missing") or ["estado de missão desconhecido"]
@@ -357,7 +361,29 @@ def _require_mission_ready() -> dict:
 @router.get("/amcl_status")
 def get_amcl_status():
     """Pose e covariância do AMCL. Somente leitura."""
-    return get_turtlebot_node().get_amcl()
+    from backend.after_undock import phase
+    return {**get_turtlebot_node().get_amcl(), "auto_phase": phase()}
+
+def _prepare_after_undock(just_undocked: bool) -> None:
+    """Em segundo plano: laser ligado e ponto de partida da localização."""
+    from backend import after_undock
+
+    def dock_pose():
+        pose = get_nav_poses().get("dock_pose") or {}
+        return {k: float(pose[k]) for k in ("x", "y", "yaw")} if pose.get("measured") else None
+
+    threading.Thread(
+        target=after_undock.run,
+        kwargs={
+            "node": get_turtlebot_node(),
+            "dock_pose": dock_pose,
+            "localization_on": lambda: (_call_host_agent("/status", method="GET", timeout=3.0).get("localization") or {}).get("running") is True,
+            "start_laser": lambda: _call_host_agent("/robot/start_lidar", method="POST", timeout=30.0),
+            "send_pose": lambda pose: set_initial_pose(InitialPosePayload(**pose)),
+            "just_undocked": just_undocked,
+        },
+        daemon=True,
+    ).start()
 
 @router.post("/clear_costmaps")
 def clear_costmaps():
@@ -601,7 +627,7 @@ def _ping_cached(ip: str) -> bool:
 @router.get("/status")
 def get_turtlebot_status():
     """Retorna o status do TurtleBot 4 (bateria, posição, docking e modo simulado)."""
-    tb_ip = "192.168.0.129"
+    tb_ip = get_settings().TURTLEBOT_IP
     ping_ok = _ping_cached(tb_ip)
     node = get_turtlebot_node()
 
@@ -616,13 +642,16 @@ def get_turtlebot_status():
             "charging": None,
             "is_docked": None,
             "current_pose": None,
+            "mission": node.get_mission(),
             "oakd_streaming": False,
             "sim_state": sim_state,
+            "restart": tb_restart.read(connected=False),
         }
 
     st = node.get_status()
     st["ping_ok"] = True
     st["sim_state"] = sim_state
+    st["restart"] = tb_restart.read(connected=st["telemetry_ok"])
     return st
 
 @router.post("/simulation/start")
@@ -838,10 +867,18 @@ def stop_simulation():
         print(f"[WARN TB4] Erro ao disparar trigger_dock em stop_simulation: {e}")
     return {"status": "success", "message": "Simulação cancelada e robô direcionado à Dock Station."}
 
+def _tcp_open(host: str, port: int, timeout: float = 1.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 @router.get("/diagnose")
 def diagnose_turtlebot_network():
-    """Executa um teste completo de rede (ping) e auditoria de tópicos ROS 2 no Discovery Server do TurtleBot 4."""
-    tb_ip = "192.168.0.129"
+    """Executa um teste completo de rede (ping) e auditoria dos tópicos ROS 2 recebidos pela ponte Zenoh."""
+    tb_ip = get_settings().TURTLEBOT_IP
     ping_ok = ping_host(tb_ip, timeout_sec=2)
     
     topics = []
@@ -856,13 +893,12 @@ def diagnose_turtlebot_network():
     
     if ping_ok:
         try:
-            cmd = f'{JAZZY_ENV_CMD} && ros2 topic list'
-            res = subprocess.run(cmd, shell=True, executable="/bin/bash", capture_output=True, text=True, timeout=5)
-            if res.returncode == 0:
-                raw_lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
-                topics = raw_lines
-                for t in key_topics_status.keys():
-                    key_topics_status[t] = t in raw_lines
+            # Grafo do no persistente: um "ros2 topic list" recem-criado ainda
+            # nao descobriu nada e reportava o robo como ausente.
+            node = get_turtlebot_node()
+            topics = sorted(t[0] for t in node.get_topic_names_and_types())
+            for t in key_topics_status:
+                key_topics_status[t] = node.count_publishers(t) > 0
         except Exception:
             pass
             
@@ -870,6 +906,9 @@ def diagnose_turtlebot_network():
         "status": "success",
         "ping_ok": ping_ok,
         "tb_ip": tb_ip,
+        "bridge_ok": _tcp_open(tb_ip, 7447),
+        "telemetry_ok": get_turtlebot_node().telemetry_fresh(),
+        "domain_id": ROS_ENV["ROS_DOMAIN_ID"],
         "topics_count": len(topics),
         "key_topics": key_topics_status,
         "all_topics": topics
@@ -902,8 +941,11 @@ def get_turtlebot_logs(source: str = "all", lines: int = 60):
 
 @router.post("/teleop")
 def send_teleop(payload: TeleopPayload):
-    """Envia controle manual de velocidade linear e angular (/cmd_vel)."""
+    """Envia controle manual de velocidade linear e angular (/cmd_vel). Só anda fora da base."""
     _require_live_telemetry()
+    moving = payload.linear_x != 0 or payload.angular_z != 0  # parar vale sempre
+    if moving and get_turtlebot_node().is_docked is not False:
+        raise HTTPException(status_code=409, detail="O TurtleBot está na base. Use Sair da base antes de dirigir.")
     try:
         node = get_turtlebot_node()
         node.send_cmd_vel(payload.linear_x, payload.angular_z)
@@ -1027,9 +1069,10 @@ def trigger_dock():
 
     try:
         node = get_turtlebot_node()
+        _require_clean_bridge()
         is_success, full_output = _run_create3_dock_action()
 
-        if is_success or node.is_docked:
+        if is_success or (node.telemetry_fresh() and node.is_docked is True):
             lifecycle = _manage_nav2_lifecycle(1, "PAUSE")
             return {
                 "status": "success",
@@ -1037,7 +1080,7 @@ def trigger_dock():
                 "nav2_lifecycle": lifecycle,
             }
         else:
-            raise HTTPException(status_code=500, detail=f"Ação /dock não reportou sucesso: {full_output}")
+            raise HTTPException(status_code=500, detail="O TurtleBot não confirmou o encaixe na base. Veja a posição dele antes de tentar de novo.")
     except subprocess.TimeoutExpired:
         node = get_turtlebot_node()
         deadline = time.monotonic() + 10.0
@@ -1049,9 +1092,12 @@ def trigger_dock():
                     "nav2_lifecycle": _manage_nav2_lifecycle(1, "PAUSE"),
                 }
             time.sleep(0.25)
+        # O cliente desistiu, mas a base continuaria procurando a estação, e um
+        # novo pedido por cima deste derruba a ponte da base no robô.
+        node.cancel_dock_maneuvers()
         raise HTTPException(
             status_code=504,
-            detail="Tempo limite esgotado e /dock_status não confirmou acoplamento.",
+            detail="O TurtleBot não confirmou o encaixe na base. Veja a posição dele antes de tentar de novo.",
         )
     except HTTPException:
         raise
@@ -1071,9 +1117,13 @@ def trigger_undock():
         )
 
     try:
+        _require_clean_bridge()
         is_success, full_output = _run_create3_undock_action()
 
-        if is_success or not get_turtlebot_node().is_docked:
+        node = get_turtlebot_node()
+        # Sem telemetria fresca nao ha como afirmar que o robo saiu da dock.
+        if is_success or (node.telemetry_fresh() and node.is_docked is False):
+            _prepare_after_undock(just_undocked=True)
             lifecycle = _manage_nav2_lifecycle(2, "RESUME")
             return {
                 "status": "success",
@@ -1081,9 +1131,17 @@ def trigger_undock():
                 "nav2_lifecycle": lifecycle,
             }
         else:
-            raise HTTPException(status_code=500, detail=f"Ação /undock não reportou sucesso: {full_output}")
+            raise HTTPException(status_code=500, detail="O TurtleBot não confirmou a saída da base. Veja se ele se moveu antes de tentar de novo.")
     except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="Tempo limite esgotado (25s) aguardando o servidor de ação /undock no robô.")
+        node = get_turtlebot_node()
+        if node.telemetry_fresh() and node.is_docked is False:
+            _prepare_after_undock(just_undocked=True)
+            return {
+                "status": "success",
+                "message": "Saída da base confirmada pelo sensor do robô.",
+                "nav2_lifecycle": _manage_nav2_lifecycle(2, "RESUME"),
+            }
+        raise HTTPException(status_code=504, detail="O TurtleBot não confirmou a saída da base. Veja se ele se moveu antes de tentar de novo.")
     except HTTPException:
         raise
     except Exception as e:
@@ -1141,10 +1199,14 @@ def _call_host_agent(path: str, method: str = "POST", json_body: dict = None, ti
             msg = str(e)
         raise HTTPException(status_code=e.code, detail=msg)
     except Exception as e:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Agente do host (127.0.0.1:8100) inacessível: {e}. Execute 'systemctl --user start future-lab-agent' ou o ícone da Área de Trabalho."
-        )
+        print(f"[AGENTE] {method} {path} falhou: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=503, detail=_agent_error(e))
+
+def _agent_error(exc: Exception) -> str:
+    """Texto para o operador; o erro técnico fica no registro do servidor."""
+    if isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+        return "O assistente do PC está desligado. Rode START_LAB.sh no PC do laboratório."
+    return "O PC do laboratório não respondeu a tempo. O comando pode ter funcionado: confira antes de repetir."
 
 
 def _publish_mission_signal_on_host(signal: str, value: str = "") -> dict:
@@ -1175,7 +1237,7 @@ def _publish_mission_signal_on_host(signal: str, value: str = "") -> dict:
     except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail=f"Mission Signal Agent (127.0.0.1:8101) inacessível: {exc}",
+            detail=_agent_error(exc),
         )
     if result.get("received_by_mission") is not True:
         raise HTTPException(
@@ -1187,6 +1249,7 @@ def _publish_mission_signal_on_host(signal: str, value: str = "") -> dict:
 
 def _start_test_delivery_on_host(product_class: str) -> dict:
     """Une classe fresca e trigger, exigindo confirmação do destino no host."""
+    _require_clean_bridge_for_mission()
     import json
     import urllib.error
     import urllib.request
@@ -1214,7 +1277,7 @@ def _start_test_delivery_on_host(product_class: str) -> dict:
     except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail=f"Mission Signal Agent (127.0.0.1:8101) inacessível: {exc}",
+            detail=_agent_error(exc),
         )
     if result.get("started") is not True:
         raise HTTPException(
@@ -1396,6 +1459,8 @@ def launch_localization():
     get_turtlebot_node().clear_amcl_measurement()
     _processes_cache["timestamp"] = 0.0
     _nav_readiness_cache["timestamp"] = 0.0
+    if get_turtlebot_node().is_docked is False:
+        _prepare_after_undock(just_undocked=False)
     return result
 
 @router.post("/launch_nav2")
@@ -1608,6 +1673,26 @@ def trigger_patrol():
         detail="Rotina de patrulha não implementada: o mission_manager não expõe /start_patrol."
     )
 
+@router.post("/stop")
+def stop_turtlebot():
+    """Para o TurtleBot onde ele está. Nunca o manda de volta à dock."""
+    from backend.api.cell_routes import end_delivery_for_turtlebot_stop
+
+    delivery_ended = end_delivery_for_turtlebot_stop()
+    _kill_sim_popens()
+    sim_state.update(active=False, busy=False, waiting_confirmation=False)
+    result = get_turtlebot_node().halt()
+    ok = result["stopped"] and result["mission_ok"] and result["nav_ok"]
+    return {
+        **result,
+        "status": "success" if ok else "partial",
+        "delivery_ended": delivery_ended,
+        "message": (
+            "TurtleBot parado." if ok
+            else "Não deu para confirmar que o TurtleBot parou. Se ele estiver andando, levante-o do chão."
+        ),
+    }
+
 @router.post("/stop_mission")
 def stop_mission():
     """Interrompe a missão ativa e força parada dos motores. Retorna status transparente."""
@@ -1805,7 +1890,15 @@ def proxy_oakd_stream():
 @router.get("/system/inventory")
 def get_system_inventory():
     """Consulta o inventário de saúde do sistema de 10 itens via Agente do Host."""
-    return _call_host_agent("/system/inventory", method="GET")
+    items = _call_host_agent("/system/inventory", method="GET")
+    # Ping da Raspberry nao prova que o bringup nem a base publicam: estes dois
+    # itens refletem mensagens ROS recebidas. Na dock o LIDAR desliga (power_saver).
+    node = get_turtlebot_node()
+    measured = {7: node.telemetry_fresh() or node.get_scan_status()["fresh"], 9: node.telemetry_fresh()}
+    for item in items if isinstance(items, list) else []:
+        if item.get("id") in measured:
+            item["ok"] = measured[item["id"]]
+    return items
 
 @router.post("/system/restart_backend")
 def system_restart_backend():
@@ -1820,7 +1913,18 @@ def system_restart_cobot_discovery():
 @router.post("/robot/restart_bringup")
 def robot_restart_bringup():
     """Reinicia o serviço turtlebot4.service no RPi4 via SSH através do Agente do Host."""
-    return _call_host_agent("/robot/restart_bringup", method="POST")
+    if not tb_restart.begin():
+        raise HTTPException(status_code=409, detail="O TurtleBot já está reiniciando. Aguarde.")
+    try:
+        result = _call_host_agent("/robot/restart_bringup", method="POST", timeout=80)
+    except HTTPException as exc:
+        tb_restart.fail(str(exc.detail))
+        raise
+    except Exception as exc:
+        tb_restart.fail(str(exc))
+        raise
+    tb_restart.sent()
+    return result
 
 @router.post("/robot/start_oakd")
 def robot_start_oakd():

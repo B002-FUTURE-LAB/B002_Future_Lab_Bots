@@ -1,70 +1,43 @@
 import React from 'react';
-import { Activity, Wifi, Camera, Bot, Globe } from 'lucide-react';
+import { Languages, WifiOff } from 'lucide-react';
+import { State } from './ui';
 import { useLanguage } from '../context/LanguageContext';
+import { lidarState } from '../utils/diagnostics';
 
-export default function NetworkStatusHeader({ healthData }) {
-  const devices = healthData?.devices || {};
+/* Conexões do laboratório e troca de idioma, no rodapé do menu lateral. */
+export default function NetworkStatusHeader({ healthData, conns, tbStatus, checks }) {
   const { lang, toggleLanguage, t } = useLanguage();
 
+  const link = (label, state, hint) => (
+    <li key={label} className="flex gap-2">
+      <State tone={healthData ? state : 'off'} tip={hint}>{label}</State>
+      {healthData && state === 'bad' && <WifiOff className="w-5 h-5 mt-0.5 flex-none" style={{ color: 'var(--bad)' }} role="img" aria-label={t('offShort')} />}
+    </li>
+  );
+  const is = (value) => (value ? 'ok' : 'bad');
+  const robot = (conn) => (conn.state === 'restarting' ? 'warn' : is(conn.state === 'ok'));
+  const lidar = lidarState(tbStatus, checks);
+
   return (
-    <header className="glass-card p-4 rounded-xl mb-6 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex items-center gap-3">
-        <div className="p-2 bg-blue-600/20 rounded-lg text-blue-400">
-          <Activity className="w-6 h-6 animate-pulse" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold tracking-wide">{t('systemTitle')}</h1>
-          <p className="text-xs text-slate-400">{t('systemSubtitle')}</p>
-        </div>
+    <div className="px-3.5">
+      <div className="hidden lg:block">
+        <h2 className="small muted">{t('connectionsTitle')}</h2>
+        <ul className="flex flex-wrap gap-x-4">
+          {link(t('pcHostLabel'), is(healthData?.devices?.host_pc?.online))}
+          {link(t('nanoCobotLabel'), robot(conns.arm))}
+        </ul>
+        <h3 className="small muted mt-1.5">{t('turtlebot4')}: {t('tbNavGroup')}</h3>
+        <ul>{link('Create 3', robot(conns.tb))}</ul>
+        <h3 className="small muted mt-1.5">{t('turtlebot4')}: {t('tbSenseGroup')}</h3>
+        <ul className="flex flex-wrap gap-x-4">
+          {link('Lidar', lidar, lidar === 'off' ? t('lidarOffTip') : null)}
+          {link(t('cameraWord'), tbStatus?.oakd_streaming ? 'ok' : 'off', tbStatus?.oakd_streaming ? null : t('tbCamOffTip'))}
+        </ul>
       </div>
-
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        {/* Seletor de Idioma */}
-        <button
-          onClick={() => toggleLanguage()}
-          title={t('switchLanguageTooltip')}
-          className="flex items-center gap-2 px-3 py-1.5 bg-blue-950/60 hover:bg-blue-900/80 transition-colors rounded-lg border border-blue-600/50 text-blue-300 font-bold cursor-pointer"
-        >
-          <Globe className="w-4 h-4 text-blue-400" />
-          <span>{lang === 'pt' ? '🇧🇷 PT' : '🇺🇸 EN'}</span>
-        </button>
-
-        {/* PC Host */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
-          <Wifi className={`w-4 h-4 ${devices.host_pc?.online ? 'text-emerald-400' : 'text-red-400'}`} />
-          <span className="text-slate-300 font-medium">{t('pcHostLabel')}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.host_pc?.online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
-            {devices.host_pc?.online ? 'ONLINE' : 'OFFLINE'}
-          </span>
-        </div>
-
-        {/* Jetson Nano */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
-          <Bot className={`w-4 h-4 ${devices.jetson_nano?.online ? 'text-emerald-400' : 'text-red-400'}`} />
-          <span className="text-slate-300 font-medium">{t('nanoCobotLabel')}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.jetson_nano?.online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
-            {devices.jetson_nano?.online ? 'ONLINE' : 'OFFLINE'}
-          </span>
-        </div>
-
-        {/* Stream Câmera */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
-          <Camera className={`w-4 h-4 ${devices.jetson_nano?.camera_stream_online ? 'text-emerald-400' : 'text-amber-400'}`} />
-          <span className="text-slate-300 font-medium">{t('cameraMjpeg')}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.jetson_nano?.camera_stream_online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-            {devices.jetson_nano?.camera_stream_online ? 'STREAM' : 'OFFLINE'}
-          </span>
-        </div>
-
-        {/* TurtleBot 4 */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-lg border border-slate-700">
-          <Bot className={`w-4 h-4 ${devices.turtlebot4?.online ? 'text-emerald-400' : 'text-slate-500'}`} />
-          <span className="text-slate-300 font-medium">{t('turtlebot4')}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${devices.turtlebot4?.online ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>
-            {devices.turtlebot4?.online ? 'ONLINE' : t('disconnected')}
-          </span>
-        </div>
-      </div>
-    </header>
+      <button type="button" onClick={() => toggleLanguage()} className="lg:mt-2 -ml-2 px-2 min-h-[44px] flex items-center gap-2 muted hover:text-white">
+        <Languages className="w-5 h-5" aria-hidden="true" />
+        {lang === 'pt' ? 'English' : 'Português'}
+      </button>
+    </div>
   );
 }

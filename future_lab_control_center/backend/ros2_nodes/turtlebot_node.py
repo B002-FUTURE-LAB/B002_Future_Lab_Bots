@@ -1,3 +1,4 @@
+import json
 import os
 import time
 import math
@@ -5,20 +6,9 @@ import threading
 import subprocess
 from typing import Dict, Optional
 
-os.environ["ROS_DOMAIN_ID"] = "0"
-os.environ["RMW_IMPLEMENTATION"] = "rmw_fastrtps_cpp"
-os.environ.pop("ROS_AUTOMATIC_DISCOVERY_RANGE", None)
-os.environ["ROS_SUPER_CLIENT"] = "True"
-os.environ["ROS_DISCOVERY_SERVER"] = "192.168.0.129:11811;"
+from backend.config.ros_env import apply_ros_env
 
-JAZZY_ENV_CMD = (
-    "source /opt/ros/jazzy/setup.bash && "
-    "source /home/future-lab/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash && "
-    "unset ROS_AUTOMATIC_DISCOVERY_RANGE && "
-    "export ROS_SUPER_CLIENT=True && "
-    "export ROS_DISCOVERY_SERVER='192.168.0.129:11811;' && "
-    "export DISPLAY=:0 && "
-)
+apply_ros_env()
 
 try:
     import rclpy
@@ -34,6 +24,7 @@ try:
     from geometry_msgs.msg import Twist, TwistStamped, PoseWithCovarianceStamped
     from sensor_msgs.msg import BatteryState, CompressedImage, Image, LaserScan
     from nav_msgs.msg import Odometry
+    from std_msgs.msg import Empty, String
     from std_srvs.srv import Trigger
     HAS_RCLPY = True
 except ImportError:
@@ -65,6 +56,7 @@ except ImportError:
 
 
 TELEMETRY_TTL = 5.0   # s sem mensagem da BASE = telemetria inválida
+MISSION_TTL = 4.0     # o mission_manager publica o estado a cada 0,5 s
 SCAN_TTL = 2.0        # /scan normalmente publica a varios Hz; 2 s prova fluxo parado
 FRAME_TTL = 3.0       # s sem frame da OAK-D = câmera sem sinal
 FRAME_MIN_INTERVAL = 1.0 / 15.0   # processa no maximo 15 fps
@@ -119,7 +111,7 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
     def __init__(self):
         self.battery_percentage: Optional[float] = None
         self.battery_current: Optional[float] = None
-        self.is_docked: bool = False
+        self.is_docked: Optional[bool] = None  # None = nenhuma leitura ainda
         self.current_pose: Dict[str, float] = {"x": 0.0, "y": 0.0, "yaw": 0.0}
         self.amcl_pose: Optional[Dict[str, float]] = None
         self.amcl_cov: Optional[Dict[str, float]] = None
@@ -127,6 +119,14 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
         self.amcl_initialized: bool = False
         self.last_amcl_time: float = 0.0
         self.last_telemetry_time: float = 0.0
+        self.last_odom_time: float = 0.0
+        self.dock_odom: Optional[Dict[str, float]] = None  # odometria parado na base
+        self._still_since: Optional[float] = None
+        self.speed: tuple = (0.0, 0.0)  # velocidade medida em /odom (m/s, rad/s)
+        self.mission_state: Dict = {}
+        self.last_mission_state_time: float = 0.0
+        self.mission_halt_pub = None
+        self.dock_cancel_clients: list = []
         self.last_frame_time: float = 0.0
         self.last_scan_time: float = 0.0
         self.last_scan_frame: Optional[str] = None
@@ -158,7 +158,10 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
                 except Exception:
                     pass
             try:
-                super().__init__("future_lab_turtlebot_node")
+                # Nome unico por processo: a ponte Zenoh controla as rotas pelo
+                # nome do no. Com nome fixo, a expiracao (~10 s) do backend
+                # anterior desligava as rotas do backend recem-reiniciado.
+                super().__init__(f"future_lab_turtlebot_node_{int(time.time())}")
 
                 # Telemetria precisa continuar fresca mesmo quando a OAK-D
                 # entrega frames grandes. Nao compartilhe uma fila exclusiva
@@ -279,6 +282,19 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
                     print(f"[ERRO TB4] {err}")
                     self.init_errors.append(err)
 
+                try:
+                    self.mission_halt_pub = self.create_publisher(Empty, "/mission_halt", 10)
+                    self.create_subscription(String, "/mission_state", self._mission_state_callback, 10, callback_group=self._cb_cli)
+                    if HAS_CANCEL_SRV:
+                        self.dock_cancel_clients = [
+                            self.create_client(CancelGoal, f"/{name}/_action/cancel_goal", callback_group=self._cb_cli)
+                            for name in ("dock", "undock")
+                        ]
+                except Exception as e:
+                    err = f"Falha ao criar a parada do TurtleBot: {type(e).__name__}: {e}"
+                    print(f"[ERRO TB4] {err}")
+                    self.init_errors.append(err)
+
                 # Thread de spin em background
                 t_spin = threading.Thread(target=self._spin_loop, daemon=True)
                 t_spin.start()
@@ -374,6 +390,7 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
         try:
             pos = msg.pose.pose.position
             ori = msg.pose.pose.orientation
+            jump = math.hypot(float(pos.x) - self.current_pose["x"], float(pos.y) - self.current_pose["y"]) > 0.5
             self.current_pose["x"] = round(float(pos.x), 2)
             self.current_pose["y"] = round(float(pos.y), 2)
 
@@ -381,9 +398,87 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
             cosy_cosp = 1.0 - 2.0 * (float(ori.y) * float(ori.y) + float(ori.z) * float(ori.z))
             self.current_pose["yaw"] = round(math.atan2(siny_cosp, cosy_cosp), 3)
 
-            self.last_telemetry_time = time.time()
+            twist = msg.twist.twist
+            self.speed = (float(twist.linear.x), float(twist.angular.z))
+            self.last_odom_time = self.last_telemetry_time = time.time()
+            self._remember_dock_odom(jump)
         except Exception:
             pass
+
+    def _remember_dock_odom(self, jump: bool) -> None:
+        """Guarda a odometria da base. is_docked demora a mudar: só vale parado há 3 s."""
+        if jump:  # a base reiniciou e zerou a contagem
+            self.dock_odom = None
+        moving = abs(self.speed[0]) > 0.005 or abs(self.speed[1]) > 0.02
+        if self.is_docked is not True or moving:
+            self._still_since = None
+            return
+        self._still_since = self._still_since or time.time()
+        if time.time() - self._still_since >= 3.0:
+            self.dock_odom = dict(self.current_pose)
+
+    def _mission_state_callback(self, msg):
+        try:
+            self.mission_state = dict(json.loads(msg.data))
+            self.last_mission_state_time = time.time()
+        except (ValueError, TypeError) as e:
+            print(f"[WARN TB4] /mission_state inválido: {e}")
+
+    def get_mission(self) -> Dict:
+        """Missão em curso. known=False: o mission_manager não está publicando."""
+        known = (time.time() - self.last_mission_state_time) < MISSION_TTL
+        busy = known and self.mission_state.get("busy") is True
+        return {"known": known, "active": busy, "name": self.mission_state.get("mission") if busy else None}
+
+    def cancel_dock_maneuvers(self) -> None:
+        for client in self.dock_cancel_clients:
+            if client.service_is_ready():
+                client.call_async(CancelGoal.Request())  # sem id = todas as manobras
+
+    def halt(self, confirm_sec: float = 4.0) -> Dict:
+        """Para o TurtleBot onde ele está e mede, pela odometria, se parou mesmo.
+
+        A missão é encerrada antes das metas: se o Nav2 cancelasse primeiro, a
+        rotina leria isso como falha e levaria o robô de volta à dock.
+        """
+        self.send_cmd_vel(0.0, 0.0, duration_sec=3.0)
+        mission_running = self.get_mission()["active"]
+        deadline = time.time() + 1.5
+        while True:
+            if self.mission_halt_pub is not None:
+                self.mission_halt_pub.publish(Empty())
+            if not self.get_mission()["active"] or time.time() >= deadline:
+                break
+            time.sleep(0.1)
+        mission_ok = not self.get_mission()["active"]
+
+        self.cancel_dock_maneuvers()
+
+        # Sem Nav2 no ar não há meta para cancelar, a menos que uma ainda conste ativa.
+        nav_ok, nav_note = True, ""
+        if self.server_ready("navigate_to_pose") or self._nav_goals_still_active(list(self._nav_goal_statuses)):
+            nav_ok, _, nav_note = self.cancel_all_nav_goals(timeout_sec=2.0, confirm_sec=3.0)
+
+        started = time.time()
+        still_since = None
+        stopped = False
+        while time.time() - started < confirm_sec:
+            fresh = time.time() - self.last_odom_time < 1.0
+            if fresh and abs(self.speed[0]) < 0.02 and abs(self.speed[1]) < 0.05:
+                still_since = still_since or time.time()
+                if time.time() - still_since >= 0.5:
+                    stopped = True
+                    break
+            else:
+                still_since = None
+            time.sleep(0.05)
+        return {
+            "stopped": stopped,
+            "mission_was_running": mission_running,
+            "mission_ok": mission_ok,
+            "nav_ok": nav_ok,
+            "nav_note": nav_note,
+        }
 
     def _scan_callback(self, msg):
         try:
@@ -497,6 +592,14 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
             "publisher_count": publisher_count,
             "reason": reason,
         }
+
+    def server_ready(self, name: str) -> bool:
+        """True só com servidor real no ar. A lista de nomes do grafo inclui os
+        clientes deste próprio nó e por isso não prova disponibilidade."""
+        if name == "navigate_to_pose":
+            return self.nav_action_client is not None and self.nav_action_client.server_is_ready()
+        client = getattr(self, f"{name}_cli", None)
+        return client is not None and client.service_is_ready()
 
     def call_trigger_service(self, srv_name: str, descoberta_sec: float = 2.0, resposta_sec: float = 10.0):
         """Chama um serviço Trigger do mission_manager e devolve (sucesso, mensagem) reais.
@@ -727,6 +830,7 @@ class TurtleBotNode(Node if HAS_RCLPY else object):
             "charging": charging,
             "is_docked": self.is_docked if fresh else None,
             "current_pose": self.current_pose if fresh else None,
+            "mission": self.get_mission(),
             "oakd_streaming": bool(self.latest_jpeg_frame and (time.time() - self.last_frame_time) < FRAME_TTL),
         }
 
