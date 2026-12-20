@@ -62,7 +62,7 @@ Every call to `emit_event(kind, payload)` (`backend/experiment_audit.py`) constr
 | :--- | :--- | :--- |
 | **`http_mutation`** | `backend/main.py` middleware | Logged automatically for every `POST`, `PUT`, `PATCH`, or `DELETE` HTTP request to `/api/v1/*` (records path, method, query params, HTTP status code, and duration). |
 | **`handshake_transition`** | `cell_routes.py` (`_set_handshake`) | Emitted on every phase change of the 8-stage physical handshake (`moving_scan`, `yolo_detected`, `starting_turtlebot`, `cobot_picking`, `cobot_placing`, `waiting_turtlebot_pickup`, `releasing_item`, `cobot_returning_home`, `waiting_delivery_and_dock`, `completed`, `rollback`, `failed`). |
-| **`integrated_real_transition`** | `cell_routes.py` (`_set_integrated_real`) | Emitted on every phase change of `Integrated Real Mode` (`starting_moveit`, `starting_3d`, `starting_yolo`, `moving_scan`, `detecting_yolo`, `awaiting_confirm`, `running_handshake`, `completed`, `failed`). |
+| **`integrated_real_transition`** | `cell_routes.py` (`_set_integrated_real`) | Emitted on every phase change of `Integrated Real Mode` (`starting_yolo`, `moving_scan`, `detecting_yolo`, `awaiting_confirm`, `running_handshake`, `completed`, `failed`). |
 | **`trial_marker`** | `experiments/record_trial.sh` | Emitted at `trial_start` and `trial_end` with `trial_id`, `campaign`, `condition`, `run`, `can_color`, and `mode`. |
 
 ---

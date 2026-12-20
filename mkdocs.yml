@@ -106,6 +106,7 @@ nav:
           - "0007 Host-native FastAPI backend": architecture/decisions/0007-ipc-host-backend.md
           - "0008 Host Agent and Mission Signal Agent daemons": architecture/decisions/0008-host-agent-outside-docker.md
           - "0009 Lightweight UDP joint mirroring": architecture/decisions/0009-udp-joint-mirroring-no-ros-bridge.md
+          - "0010 CycloneDDS with Zenoh bridges": architecture/decisions/0010-cyclonedds-zenoh.md
   - Research:
       - 60-trial protocol: research/trial-protocol.md
       - Audit logging and events: research/audit-logging.md

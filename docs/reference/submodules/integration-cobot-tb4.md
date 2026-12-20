@@ -76,7 +76,12 @@ Because the MyCobot URDF links share common names like `base_link` with the Turt
 
 ### Launch from Control Center Dashboard
 
-In the **TurtleBot 4** tab (`http://localhost:<FRONTEND_PORT>`), click **Launch 3D View** (`POST /api/v1/turtlebot/launch/integrated_3d`). It is also started automatically as step 2 of **Integrated Real Mode** (`POST /api/v1/cell/integrated_real/start`).
+In the dashboard (`http://localhost:<FRONTEND_PORT>`), click **View in 3D** on the **Drive** screen (`POST /api/v1/turtlebot/launch_integrated_3d`). A full delivery does not open it.
+
+**Open RViz** on the **Navigation** screen opens the same scene through `launch/turtlebot_rviz.launch.py`, which also shows the arm position measured by the dashboard. Both windows include the planned path, the laser scan and the tools to set the initial pose and a goal.
+
+!!! warning "The RViz file is generated"
+    `config/turtle_cobot_3d.rviz` is rewritten every time **View in 3D** runs. Change `rviz_config()` in `scripts/generate_3d_assets.py` instead.
 
 ### Launch from CLI
 

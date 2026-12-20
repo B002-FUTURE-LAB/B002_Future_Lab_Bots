@@ -79,13 +79,15 @@ sequenceDiagram
 | `delivery_red` | `red`, `vermelho`, `vermelha`, `tin_valid_red`, `tin_valid_red_square`, `tin_valid_red_*` |
 | `delivery_blue` | `blue`, `azul`, `tin_valid_blue`, `tin_valid_blue_square`, `tin_valid_blue_*` |
 
+The suffix is only the can shape; the current model uses `tin_valid_red_triangle` and `tin_valid_blue_square`. Camera frames that YOLO publishes on the same topic with a confidence (`tin_valid_blue_square 0.87`) are ignored, so they cannot replace the class confirmed by the panel.
+
 An unknown, empty, or stale class (`age > product_class_max_age_s` of `5.0 s`) **never defaults to a destination**: `DeliveryRoutine` refuses to start and finishes with `False` after `vision_timeout_s` (`10.0 s`).
 
 ---
 
 ## Mission Manager Routine State Machines (`turtlebot4_jazzy/scripts/`)
 
-All three routines inherit from `MissionBase` (`turtlebot4_jazzy/scripts/mission_base.py`) and share a single-active-mission lock (`MissionManager._active_mission`) and a `180.0 s` mission watchdog timer.
+All three routines inherit from `MissionBase` (`turtlebot4_jazzy/scripts/mission_base.py`) and share a single-active-mission lock (`MissionManager._active_mission`) and a `180.0 s` mission watchdog timer. The return to the dock has its own `240 s` limit, and a timeout during docking cancels the running maneuver before anything else is sent.
 
 ### 1. `DeliveryRoutine` (`delivery_routine.py`)
 
@@ -110,13 +112,14 @@ stateDiagram-v2
 
 ### 2. `FailureRoutine` (`failure_routine.py`)
 
-Triggered via `/start_failure` when an invalid or defective item is detected:
+Started only on request, through `/start_failure` or the Missions screen. No arm cycle calls it: the arm leaves a `tin_invalid` can on the table, and this routine does not wait for a can to be handed over.
+
 
 1. `begin_mission(watchdog_timeout_s=180.0)`
 2. `undock()` → verifies fresh `/dock_status`, executes `/undock`, waits `post_undock_stabilize_s` (`8.0 s`).
 3. `navigate_to("failure_pickup")` (`x = -0.453, y = 0.871, yaw = -1.620`).
 4. `navigate_to("failure_zone")` (`x = -1.168, y = 2.094, yaw = 3.093`).
-5. `return_to_dock()` → navigates to `predock_point` (`x = -0.608, y = -0.022, yaw = -0.008`) and executes `/dock` (up to `dock_tries = 2` attempts).
+5. `return_to_dock()` → navigates to `predock_point` and executes `/dock`, supervised with the lidar (up to `dock_tries = 2` attempts, returning to `predock_point` in between).
 
 ### 3. `RestockRoutine` (`restock_routine.py`)
 

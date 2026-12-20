@@ -15,6 +15,7 @@ might otherwise undo by mistake.
 | [0007](0007-ipc-host-backend.md) | Host-native FastAPI backend instead of containerized backend |
 | [0008](0008-host-agent-outside-docker.md) | Privileged Host Agent (`:<HOST_AGENT_PORT>`) & Mission Signal Agent (`:<MISSION_SIGNAL_PORT>`) as local micro-daemons |
 | [0009](0009-udp-joint-mirroring-no-ros-bridge.md) | Lightweight UDP joint mirroring instead of cross-distro DDS |
+| [0010](0010-cyclonedds-zenoh.md) | CycloneDDS on loopback with Zenoh bridges |
 
 ## Template
 

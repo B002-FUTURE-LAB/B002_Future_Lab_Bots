@@ -9,7 +9,8 @@ Battery, odometry and dock state do not come straight from the Create 3 base.
 They travel through a chain:
 
 ```text
-Create 3 base  ->  create3_republisher (Raspberry Pi)  ->  DDS  ->  backend
+Create 3 base (domain 1)  ->  zenoh_base  ->  zenoh_rasp (domain 0)
+  ->  create3_republisher  ->  zenoh_rasp :7447  ->  future_lab_zenoh (PC)  ->  backend
 ```
 
 The backend creates its subscriptions **once**, at startup. So if a link
@@ -37,6 +38,13 @@ TurtleBot environment loaded (`source /etc/turtlebot4/setup.bash`).
 If `ros2 node list` returns nothing, stop the stale CLI daemon and retry:
 `ros2 daemon stop; ros2 daemon start`. An empty list right after a restart can
 be a stale daemon cache, not an empty graph.
+
+!!! warning "A web page that loads is not proof either"
+    The base can serve its normal web page while its ROS application publishes
+    nothing. Measure the traffic: read
+    `/sys/class/net/usb0/statistics/rx_packets` on the Raspberry Pi twice, 10
+    seconds apart. A healthy base adds hundreds of packets; a silent one adds
+    almost none.
 
 ## Fix
 

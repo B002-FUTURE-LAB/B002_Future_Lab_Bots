@@ -1,5 +1,11 @@
 # Recover the Discovery Server
 
+!!! note "Previous setup"
+    The TurtleBot 4 no longer uses a Discovery Server; see
+    [decision 0010](../architecture/decisions/0010-cyclonedds-zenoh.md). To recover
+    the current connection, follow
+    [Recover TurtleBot telemetry](recover-turtlebot-telemetry.md).
+
 **Symptom:** commands to the robot (such as undock) are ignored or very slow,
 `ros2 node list` is empty although `exit=0`, and the TurtleBot Discovery Server
 on the Raspberry Pi shows a large receive queue.

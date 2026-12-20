@@ -25,6 +25,12 @@ controller rewrites `/cmd_vel` on its next cycle. The real brake is cancelling
 the goal. The zero-velocity burst is only a secondary measure.
 See [Emergency stop](../guides/emergency-stop.md).
 
+The same applies to docking. The Create 3 drives itself during `/dock` and does
+not read the lidar, so `MissionBase` supervises the maneuver and cancels it when
+an object gets too close, the robot strays from the station, or it takes too
+long. It sends one `/dock` at a time: a second request over a running one
+crashes `create3_republisher` and the base telemetry is lost.
+
 ### 3. State comes from telemetry and cannot be forced
 
 The docked state comes from Create 3 telemetry. The route that used to force

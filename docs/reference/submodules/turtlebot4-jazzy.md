@@ -3,7 +3,7 @@
 - **Repository URL**: `git@github.com:B002-FUTURE-LAB/Bot_HOF.git`
 - **Mount Path**: `turtlebot4_jazzy/`
 - **ROS Distribution**: ROS 2 **Jazzy Jalisco** (`Ubuntu 24.04 LTS`)
-- **DDS Configuration**: `ROS_DOMAIN_ID=0`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, Unicast Discovery Server (`<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>`)
+- **DDS Configuration**: `ROS_DOMAIN_ID=0`, `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` on loopback, with Zenoh bridges to the robot
 
 ---
 
@@ -12,6 +12,9 @@
 ```text
 turtlebot4_jazzy/
 ├── config/
+│   ├── nav2_custom.yaml                  # Nav2 parameters used by the dashboard
+│   ├── cyclonedds_loopback.xml           # CycloneDDS profile (loopback only)
+│   ├── rpi_turtlebot4/                   # Copies of the robot configuration, bridges and recovery service
 │   ├── lab.yaml                          # Procedural laboratory geometry definition
 │   └── super_client_configuration.xml    # FastDDS XML profile for SUPER_CLIENT connection to :<TB4_DISCOVERY_PORT>
 ├── maps/
@@ -48,26 +51,29 @@ turtlebot4_jazzy/
 
 ## Waypoint Coordinates (`params/waypoints.yaml`)
 
-All coordinates are defined in the `map` frame (`Mapa_Lab.yaml`):
+All coordinates are defined in the `map` frame (`maps/B002_map.yaml`):
 
 | Waypoint Key | `x (m)` | `y (m)` | `yaw (rad)` | Role |
 | :--- | :---: | :---: | :---: | :--- |
-| `dock_station` | `0.0677` | `-0.0044` | `3.1333` | Physical charging station pose (`is_docked == True`). |
-| `predock_point` | `-0.6080` | `-0.0220` | `-0.0080` | Staging pose `~0.67 m` in front of the dock used before `/dock`. |
-| `pickup_point` | `-0.0252` | `0.8962` | `3.1394` | Loading position in front of the MyCobot 280 table. |
-| `delivery_red` | `-2.3571` | `0.7931` | `-2.8634` | Drop-off destination for valid red cans (`tin_valid_red*`). |
-| `delivery_blue` | `-2.2381` | `1.8891` | `2.6584` | Drop-off destination for valid blue cans (`tin_valid_blue*`). |
-| `failure_pickup` | `-0.4530` | `0.8707` | `-1.6199` | Secondary pickup pose for defective items (`FailureRoutine`). |
-| `failure_zone` | `-1.1678` | `2.0942` | `3.0933` | Quarantine zone for defective items (`FailureRoutine`). |
-| `inventory_point` | `-1.7874` | `-0.0493` | `-3.1120` | Inventory collection point (`RestockRoutine`). |
-| `supply_point` | `-0.5731` | `1.9974` | `0.0249` | Supply replenishment point (`RestockRoutine`). |
+| `dock_station` | `-0.1149` | `-0.2112` | `0.0000` | Physical charging station pose (`is_docked == True`). |
+| `predock_point` | `-0.5201` | `-0.0704` | `0.0000` | Staging pose `~0.43 m` from the dock used before `/dock`. |
+| `pickup_point` | `-1.0785` | `0.1297` | `0.3482` | Loading position in front of the MyCobot 280 table. |
+| `delivery_red` | `-4.5985` | `-0.0939` | `0.0000` | Drop-off destination for valid red cans (`tin_valid_red*`). |
+| `delivery_blue` | `-4.4577` | `1.8776` | `0.0000` | Drop-off destination for valid blue cans (`tin_valid_blue*`). |
+| `failure_pickup` | `-0.4201` | `0.9858` | `0.0000` | Secondary pickup pose for defective items (`FailureRoutine`). |
+| `failure_zone` | `-4.4107` | `3.0277` | `0.0000` | Quarantine zone for defective items (`FailureRoutine`). |
+| `inventory_point` | `-2.6267` | `-0.6102` | `0.0000` | Inventory collection point (`RestockRoutine`). |
+| `supply_point` | `-1.1478` | `2.3001` | `0.0000` | Supply replenishment point (`RestockRoutine`). |
 
 ---
 
-## Nav2 & Localization Customizations (`params/nav2.yaml`)
+## Nav2 & Localization Customizations (`config/nav2_custom.yaml`)
 
 To ensure reliable navigation inside the compact B002 laboratory corridors:
 
 - **Explicit `robot_model_type` for ROS 2 Jazzy**: In ROS 2 Jazzy, `nav2_amcl` requires the fully qualified plugin class name `nav2_amcl::DifferentialMotionModel` (earlier Humble configs used `differential`, which causes `amcl` to crash on startup in Jazzy).
-- **Obstacle Inflation & Footprint**: Tuned for the TurtleBot 4's `0.318 m` diameter chassis so it can approach `pickup_point` within `0.30 m` of the MyCobot table without false lethal-costmap lockups.
+- **Distance from obstacles**: `inflation_radius` is `0.40 m` in both costmaps. The footprint radius is `0.19 m`, so paths keep away from objects but narrow passages remain usable. `cost_scaling_factor` must equal `inflation_cost_scaling_factor` in the controller.
+- **Early braking**: the Collision Monitor slows the robot down when a collision is `1.8 s` away.
+- **Progress check**: `0.25 m` in `10 s`, because the robot legitimately drives at `0.05 m/s` near objects.
 - **Pre-Navigation Sensor Gate (`MissionBase`)**: Even after Nav2 lifecycle nodes activate, `MissionBase._wait_for_navigation_inputs` verifies 5 consecutive samples of fresh `/odom`, `/scan`, and `map -> odom -> base_link` transforms before dispatching `NavigateToPose`.
+- **Supervised docking (`MissionBase.dock`)**: one `/dock` at a time, watched with `/scan`. It is cancelled if an object comes within `0.26 m` of the robot center away from the station, if the robot is more than `0.80 m` from the station, or after `45 s`. The robot returns to `predock_point` before the second attempt.

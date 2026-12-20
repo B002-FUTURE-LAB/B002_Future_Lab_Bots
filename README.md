@@ -69,7 +69,7 @@ Before starting, clean up any stale RViz / Nav2 / Mission Manager processes from
 pkill -f "mission_manager.py" || true
 pkill -f "turtlebot4_navigation localization.launch.py" || true
 pkill -f "turtlebot4_navigation nav2.launch.py" || true
-pkill -f "turtlebot4_viz view_navigation.launch.py" || true
+pkill -f "turtlebot_rviz.launch.py" || true
 pkill -f "rviz2" || true
 ros2 daemon stop
 ros2 daemon start
@@ -98,12 +98,7 @@ Enter the TurtleBot 4 workspace:
 
 ```bash
 cd ~/B002_Future_Lab_Bots/turtlebot4_jazzy
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=0
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="192.168.0.129:11811;"
+source ~/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash
 ```
 
 If the robot is docked, undock first:
@@ -126,22 +121,17 @@ ros2 launch turtlebot4_navigation nav2.launch.py \
   params_file:=$HOME/B002_Future_Lab_Bots/turtlebot4_jazzy/config/nav2_custom.yaml
 ```
 
-To open the navigation RViz view:
+To open RViz with the 3D lab, the planned path and the laser scan:
 
 ```bash
-ros2 launch turtlebot4_viz view_navigation.launch.py
+ros2 launch $HOME/B002_Future_Lab_Bots/integration_cobot_tb4/launch/turtlebot_rviz.launch.py
 ```
 
 ### Window 3 — Integrated 3D Visualization
 
 ```bash
 cd ~/B002_Future_Lab_Bots/integration_cobot_tb4
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=0
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="192.168.0.129:11811;"
+source ~/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash
 ./scripts/run_3d_view.sh
 ```
 
@@ -164,12 +154,7 @@ Once localization, Nav2, and sensors are active:
 
 ```bash
 cd ~/B002_Future_Lab_Bots/turtlebot4_jazzy
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=0
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="192.168.0.129:11811;"
+source ~/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash
 python3 scripts/mission_manager.py --ros-args --params-file params/waypoints.yaml
 ```
 
@@ -257,8 +242,15 @@ Open in your browser: **`http://localhost:3000`** (Frontend) or **`http://localh
 
 ---
 
-## Never Override FastDDS Built-in Transports
+## How the PC Talks to the TurtleBot 4
 
-Do **not** set `FASTDDS_BUILTIN_TRANSPORTS` (in environment variables, Docker Compose, or CLI) and do **not** use `<useBuiltinTransports>false</useBuiltinTransports>` in any RMW XML profile — neither on the host, nor in containers, nor in the Create 3 RMW Profile Override.
+ROS 2 uses CycloneDDS and stays on loopback, on both the PC and the Raspberry Pi. Two Zenoh bridges carry the traffic between them over TCP:
 
-Overriding the built-in transport list breaks registration with the FastDDS Discovery Server (`192.168.0.129:11811`). Symptom: the robot responds to ping, but `/dock_status`, `/battery_state`, and `/odom` stop arriving, and `/dock` and `/undock` lose their action servers.
+```text
+Create 3 (domain 1) -> zenoh_base -> zenoh_rasp (domain 0, :7447) -> future_lab_zenoh (PC) -> dashboard / Nav2
+```
+
+- Always load `turtlebot4_jazzy/setup.bash`. Do not set `ROS_DISCOVERY_SERVER` or switch to FastDDS: the robot becomes invisible.
+- `future_lab_zenoh` starts with `docker compose up -d`. Without it, no robot topic reaches the PC.
+- A topic must be listed in `future_lab_control_center/zenoh/pc_bridge.json5` to cross the bridge.
+- A topic being listed by `ros2 topic list` does not prove it has data; check with `ros2 topic hz`.

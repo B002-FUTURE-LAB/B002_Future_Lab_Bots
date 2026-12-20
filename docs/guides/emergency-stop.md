@@ -6,6 +6,11 @@
 
 There are three software stops. Pick the one that matches the situation.
 
+The dashboard has two buttons: **Stop mission** (top of the TurtleBot and delivery
+screens, and everywhere during a mission; disabled when no mission is running) calls `POST /api/v1/turtlebot/stop` and keeps the
+robot where it is. **Retract arm** (on the **Operate the arm** screen) is the soft emergency
+stop and also cancels the TurtleBot mission. The other stops are available only through the API.
+
 | Situation | Stop | Route |
 |---|---|---|
 | Cobot cycle must end safely | Soft emergency stop | `POST /api/v1/cell/stop` |
@@ -47,7 +52,7 @@ The response has `status` set to `success` or `partial`.
 | `success` | The Nav2 server answered the cancellation. | Done. |
 | `partial` | The cancellation was **not confirmed**. | If the robot is still moving, use the physical button on the Create 3. |
 
-The dashboard shows a `partial` result in red. The system never reports
+The system never reports
 success unless the server replied.
 
 See [Safety model](../architecture/safety-model.md) for the reasoning, and

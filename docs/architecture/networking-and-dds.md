@@ -8,8 +8,9 @@ The B002 robotic cell integrates hardware running two incompatible ROS 2 distrib
 
 ```mermaid
 flowchart LR
-  subgraph D0["ROS_DOMAIN_ID = 0 (ROS 2 Jazzy / FastDDS)"]
-    DS["FastDDS Discovery Server\n<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>"]
+  subgraph D0["ROS_DOMAIN_ID = 0 (ROS 2 Jazzy / CycloneDDS on loopback)"]
+    ZR["zenoh_base + zenoh_rasp\n(Raspberry Pi)"]
+    ZP["future_lab_zenoh\n(Host PC)"]
     TB4["TurtleBot 4 RPi4\n<TURTLEBOT_IP>\ncreate3_republisher"]
     C3["Create 3 Base\n<CREATE3_BASE_IP> (usb0)"]
     NAV["Host Nav2 + Mission Manager\n+ Mission Signal Agent (:<MISSION_SIGNAL_PORT>)"]
@@ -28,19 +29,22 @@ flowchart LR
   end
 
   C3 <-->|"USB-C RNDIS"| TB4
-  TB4 <-->|"Unicast FastDDS"| DS
-  NAV <-->|"SUPER_CLIENT"| DS
-  TBNode <-->|"SUPER_CLIENT"| DS
-  RVIZ3D <-->|"SUPER_CLIENT"| DS
+  TB4 <--> ZR
+  ZR <-->|"TCP over Wi-Fi"| ZP
+  NAV <--> ZP
+  TBNode <--> ZP
+  RVIZ3D <--> ZP
   MC <-->|"HTTP REST :<NANO_BRIDGE_PORT>"| HTTP8088
   EXP -->|"UDP JSON :<UDP_JOINT_PORT> / :<LEGACY_UDP_PORT>"| RVIZ3D
 ```
 
 ### Domain 0: TurtleBot 4 & Host Navigation (`ROS 2 Jazzy`)
 
-- **RMW Implementation**: `rmw_fastrtps_cpp` (FastDDS).
-- **Discovery Mechanism**: Unicast **FastDDS Discovery Server** running on the Host Control PC at `<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>` (managed by `host_agent.py` / `turtlebot4_jazzy/start_discovery_server.sh`).
-- **Why Unicast Discovery Server?** Campus and laboratory Wi-Fi routers frequently drop or rate-limit UDP multicast packets (`239.255.0.1`), causing intermittent topic disappearance with standard Simple P2P Discovery. With `ROS_DISCOVERY_SERVER="<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>;"` and `ROS_SUPER_CLIENT=True`, every node registers over deterministic unicast UDP.
+- **RMW Implementation**: `rmw_cyclonedds_cpp`, restricted to loopback on both the Host PC and the Raspberry Pi. No DDS traffic crosses the Wi-Fi.
+- **Bridges**: `zenoh_base` and `zenoh_rasp` on the Raspberry Pi and `future_lab_zenoh` on the Host PC carry the topics, services and actions between the two machines over one TCP connection.
+- **Allow list**: only names listed in `future_lab_control_center/zenoh/pc_bridge.json5` cross to the PC. Anything else, such as `/start_motor`, must be called on the robot over SSH.
+- **Environment**: load `turtlebot4_jazzy/setup.bash`. Do not set `ROS_DISCOVERY_SERVER` or switch to FastDDS: the robot becomes invisible.
+- **Known trap**: after the robot side restarts, the PC bridge can keep old action routes and deliver one request several times. `backend/bridge_guard.py` detects and clears this; see [Known issues](../known-issues.md). The reasons for this design are in [decision 0010](decisions/0010-cyclonedds-zenoh.md).
 
 ### Domain 42: MyCobot MoveIt 2 & Control Center (`ROS 2 Galactic` / Hybrid)
 
@@ -57,7 +61,7 @@ Because a single Python process can only initialize `rclpy` in one `ROS_DOMAIN_I
 
 - The FastAPI backend (`future_lab_control_center/backend/main.py`) runs on the Host PC in **ROS 2 Jazzy (`ROS_DOMAIN_ID=0`)** so its in-process `TurtleBotNode` and `CobotNode` can subscribe directly to `/odom`, `/scan`, `/amcl_pose`, `/dock_status`, `/battery_state`, and `/turtlebot_at_pickup`.
 - For MyCobot hardware actuation, `CobotNode` talks directly to the Jetson Nano's `nano_micro_bridge.py` over **HTTP `:<NANO_BRIDGE_PORT>`** (`GET /get_angles`, `GET /move_joints`, `POST /pump/on`, `POST /pump/off`, `GET /status`) and dispatches MoveIt trajectories into the `mycobot_ros2` container via `docker exec` when MoveIt planning is active.
-- For high-reliability mission signals on `ROS_DOMAIN_ID=0` (`/product_class`, `/item_released_on_tb4`, `/start_delivery`, `/stop_mission`), the Host PC runs a dedicated persistent ROS 2 Jazzy super-client daemon: `mission_signal_agent.py` listening on `127.0.0.1:<MISSION_SIGNAL_PORT>`.
+- For high-reliability mission signals on `ROS_DOMAIN_ID=0` (`/product_class`, `/item_released_on_tb4`, `/start_delivery`, `/stop_mission`), the Host PC runs a dedicated persistent ROS 2 Jazzy daemon: `mission_signal_agent.py` listening on `127.0.0.1:<MISSION_SIGNAL_PORT>`.
 
 ### 2. Cross-Distro Joint State Mirroring Over Local UDP (`integration_cobot_tb4`)
 
@@ -74,18 +78,13 @@ To visualize **both** the MyCobot 280 and the TurtleBot 4 in a single ROS 2 Jazz
 
 ## Required Environment Variables for CLI Inspection
 
-Whenever you open a new terminal on the **Host Control PC** to inspect TurtleBot 4 topics (`ros2 topic list`, `ros2 node list`), source the workspace helper so your shell connects as a FastDDS Super Client:
+Whenever you open a new terminal on the **Host Control PC** to inspect TurtleBot 4 topics, load the workspace environment:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
 source ~/B002_Future_Lab_Bots/turtlebot4_jazzy/setup.bash
-export ROS_DOMAIN_ID=0
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_SUPER_CLIENT=True
-export ROS_DISCOVERY_SERVER="<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>;"
-unset FASTDDS_BUILTIN_TRANSPORTS
-unset ROS_AUTOMATIC_DISCOVERY_RANGE
 ```
 
+It selects domain 0, CycloneDDS and the loopback profile. The `future_lab_zenoh` container must be running.
+
 > [!WARNING]
-> Never run `ros2` CLI commands with `sudo` on the Host PC. A root-owned `_ros2_daemon` caches stale discovery state and prevents normal user shells from seeing topics on the FastDDS Discovery Server. If this happens, run `sudo pkill -f _ros2_daemon && ros2 daemon stop && ros2 daemon start`.
+> Never run `ros2` CLI commands with `sudo` on the Host PC. A root-owned `_ros2_daemon` caches stale discovery state and prevents normal user shells from seeing the topics. If this happens, run `sudo pkill -f _ros2_daemon && ros2 daemon stop && ros2 daemon start`.

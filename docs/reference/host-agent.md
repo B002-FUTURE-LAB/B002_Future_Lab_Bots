@@ -30,6 +30,7 @@ Every route except `GET /health` requires the header `X-Agent-Token`. The privat
 | `POST /system/restart_cobot_discovery` | Restart the cobot Discovery Server. |
 | `POST /robot/restart_bringup` | Restart `turtlebot4.service` on the Raspberry Pi over SSH. |
 | `POST /robot/start_oakd` | Wake the OAK-D camera over SSH. |
+| `POST /robot/start_lidar` | Call `/start_motor` on the robot over SSH to start the lidar. |
 
 Managed `<target>` values come from `LAUNCH_SPECS` in `agent.py`:
 `localization`, `nav2`, `viz` and `mission_manager`.

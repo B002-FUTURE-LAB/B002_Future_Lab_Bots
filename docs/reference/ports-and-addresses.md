@@ -11,7 +11,8 @@ All network addresses and ports below are represented with placeholders; define 
 | `<HOST_AGENT_PORT>` | Host PC, loopback only | [Host agent](host-agent.md) |
 | `<MISSION_SIGNAL_PORT>` | Host PC, loopback only | Mission signal agent |
 | `<COBOT_DISCOVERY_PORT>` | Host PC | Cobot Fast DDS Discovery Server |
-| `<TB4_DISCOVERY_PORT>` | Raspberry Pi (`<TURTLEBOT_IP>`) | TurtleBot Fast DDS Discovery Server |
+| `<TB4_DISCOVERY_PORT>` | Raspberry Pi (`<TURTLEBOT_IP>`) | TurtleBot Fast DDS Discovery Server (previous setup, no longer used) |
+| `<ZENOH_PORT>` | Raspberry Pi (`<TURTLEBOT_IP>`) | Zenoh bridge `zenoh_rasp` |
 | `<CAMERA_STREAM_PORT>` | Jetson Nano | Cobot camera MJPEG stream (`/stream.mjpg`) |
 | `<NANO_BRIDGE_PORT>` | Jetson Nano | HTTP micro-bridge for the arm and pump |
 | `<CREATE3_HTTP_PORT>` | Create 3 (`<CREATE3_BASE_IP>`) | Create 3 web interface |
@@ -36,5 +37,5 @@ All device addresses live on private local subnets configured in your lab router
 |---|---|---|
 | ROS distribution | Jazzy | Galactic |
 | `ROS_DOMAIN_ID` | `0` | `42` |
-| RMW | `rmw_fastrtps_cpp` | `rmw_cyclonedds_cpp` |
-| Discovery | Discovery Server `<TURTLEBOT_IP>:<TB4_DISCOVERY_PORT>` | Discovery Server on the host, port `<COBOT_DISCOVERY_PORT>` |
+| RMW | `rmw_cyclonedds_cpp` (loopback) | `rmw_cyclonedds_cpp` |
+| Between machines | Zenoh bridges over TCP, port `<ZENOH_PORT>` | Discovery Server on the host, port `<COBOT_DISCOVERY_PORT>` |
